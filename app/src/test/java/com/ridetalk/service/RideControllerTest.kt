@@ -162,6 +162,30 @@ class RideControllerTest {
     }
 
     @Test
+    fun autoAnswer_afterTheRingPause() = runTest {
+        config = RideController.Config("Sam", "Alex", autoAnswer = true)
+        val p = FakePorts()
+        val c = RideController(this, p, { config }, newRideId = { 42L }, autoAnswerMs = 10_000)
+        c.linkUp(); c.remote(Msg.Start(7, "Sam")); runCurrent()
+        advanceTimeBy(9_000)
+        assertEquals(State.Ringing, c.ui.value.state)
+        advanceTimeBy(1_001)
+        assertEquals(State.WaitingForPartner, c.ui.value.state)
+        assertTrue(Msg.Answered(7) in p.sent)
+    }
+
+    @Test
+    fun autoAnswer_doesNotAnswerTwice() = runTest {
+        config = RideController.Config("Sam", "Alex", autoAnswer = true)
+        val p = FakePorts()
+        val c = RideController(this, p, { config }, newRideId = { 42L }, autoAnswerMs = 10_000)
+        c.linkUp(); c.remote(Msg.Start(7, "Sam")); runCurrent()
+        c.callEvent(Event.LocalAnswer); runCurrent()
+        advanceTimeBy(11_000)
+        assertEquals(1, p.sent.count { it == Msg.Answered(7) })
+    }
+
+    @Test
     fun appHangUp_endsBoth() = runTest {
         val p = FakePorts()
         val c = controller(p)

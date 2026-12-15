@@ -49,8 +49,9 @@ class RideController(
     private val ports: RidePorts,
     private val config: () -> Config?,
     private val newRideId: () -> Long = { Random.nextLong(1, Long.MAX_VALUE) },
+    private val autoAnswerMs: Long = 10_000L,
 ) {
-    /** Null when there is no partner. */
+    /** Null when there is no partner. [autoAnswer]: answer by itself after [autoAnswerMs] if no button press. */
     data class Config(val partnerName: String, val myName: String, val autoAnswer: Boolean)
 
     private val _ui = MutableStateFlow(RideUiState(partnerName = config()?.partnerName))
@@ -58,6 +59,8 @@ class RideController(
 
     private var session: RideSession? = null
     private val timers = mutableMapOf<TimerKind, Job>()
+    private var autoAnswerJob: Job? = null
+    private var autoAnswer = false
     private val seq = AtomicInteger()
     /** Rides we already told to hang up, so stray audio doesn't trigger 50 messages a second. */
     private val toldToStop = ArrayDeque<Long>()
@@ -137,7 +140,9 @@ class RideController(
         val c = config() ?: return null
         _ui.update { it.copy(partnerName = c.partnerName) }
         seq.set(0)
-        return RideSession(c.partnerName, c.myName, c.autoAnswer).also { session = it }
+        autoAnswer = c.autoAnswer
+        // The session's own auto-answer is instant; here the helmet rings first and answers after a pause.
+        return RideSession(c.partnerName, c.myName, autoAnswer = false).also { session = it }
     }
 
     private fun tellToStop(rideId: Long) {
@@ -150,7 +155,16 @@ class RideController(
     private fun run(s: RideSession, e: Event) {
         var toneMs = 0L
         for (f in s.handle(e)) when (f) {
-            Effect.ShowIncoming -> ports.showIncoming(_ui.value.partnerName ?: "Partner")
+            Effect.ShowIncoming -> {
+                ports.showIncoming(_ui.value.partnerName ?: "Partner")
+                if (autoAnswer) {
+                    autoAnswerJob?.cancel()
+                    autoAnswerJob = scope.launch {
+                        delay(autoAnswerMs)
+                        if (session === s && s.state == State.Ringing) run(s, Event.LocalAnswer)
+                    }
+                }
+            }
             Effect.SetActive -> ports.setActive()
             Effect.SetHold -> ports.setHold()
             Effect.Disconnect -> if (toneMs > 0) {
@@ -181,6 +195,8 @@ class RideController(
         if (s.state == State.Ended) {
             timers.values.forEach { it.cancel() }
             timers.clear()
+            autoAnswerJob?.cancel()
+            autoAnswerJob = null
             session = null
         }
         val now = session

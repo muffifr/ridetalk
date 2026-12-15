@@ -84,8 +84,8 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             SwitchRow(
-                "Answer rides automatically",
-                "Turn on if your helmet button doesn't answer RideTalk. The ride connects as soon as it rings.",
+                "Answer automatically",
+                "If nobody presses the helmet button, the helmet test and rides answer by themselves after $AUTO_ANSWER_SECONDS seconds.",
                 autoAnswer,
             ) {
                 autoAnswer = it

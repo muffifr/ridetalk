@@ -189,8 +189,9 @@ fun HelmetTests(
         // 3. Full call
         Text("3. Helmet call", style = MaterialTheme.typography.titleSmall)
         Text(
-            "RideTalk rings your helmet like a phone call in 5 seconds. Lock the screen, answer with the helmet button, " +
-                "and you'll hear your own voice a second later. Hang up with the helmet button.",
+            "RideTalk rings your helmet like a phone call in 5 seconds. Lock the screen, answer with the helmet button " +
+                "(or let it answer by itself, if that's on in Settings), and you'll hear your own voice a second later. " +
+                "Hang up with the helmet button.",
             style = MaterialTheme.typography.bodySmall,
         )
         Button(enabled = canTest && callIdle && !busy, onClick = onRing) { Text("Ring my helmet") }
@@ -260,6 +261,7 @@ fun HomeScreen(
     route: String?,
     ride: RideUiState,
     partner: String?,
+    autoAnswerIn: Int?,
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
     onRing: () -> Unit,
@@ -274,7 +276,7 @@ fun HomeScreen(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         StatusCard(
             rideHeadline(ride.state, partner ?: ride.partnerName ?: "your partner")
-                ?: headline(phase, state.helmet, state.missing, route),
+                ?: headline(phase, state.helmet, state.missing, route, autoAnswerIn),
         )
         if (riding) CallControls(onHangUpRide) else if (phase != CallPhase.Idle) CallControls(onHangUp)
         RideSection(partner, ride, state.missing, onPair, onStartRide)

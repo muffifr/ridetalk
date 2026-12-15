@@ -21,6 +21,8 @@ import androidx.core.app.ServiceCompat
 import com.ridetalk.audio.AutoGain
 import com.ridetalk.telecom.TelecomGateway
 import com.ridetalk.telecom.TelecomListener
+import com.ridetalk.ui.AUTO_ANSWER_SECONDS
+import com.ridetalk.ui.AppPrefs
 import com.ridetalk.ui.CallPhase
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
@@ -65,9 +67,14 @@ class PocService : Service() {
     private fun ring() {
         log("Can ring now: ${telecom.canRing()}")
         phase.value = CallPhase.Ringing
+        if (AppPrefs(this).autoAnswer) {
+            autoAnswerAt.value = System.currentTimeMillis() + AUTO_ANSWER_SECONDS * 1000L
+            main.postDelayed(::autoAnswer, AUTO_ANSWER_SECONDS * 1000L)
+        }
         telecom.showIncomingRide("Helmet test", object : TelecomListener {
             override fun onAnswer() {
                 log("ANSWERED (onAnswer)")
+                autoAnswerAt.value = null
                 phase.value = CallPhase.Talking
                 telecom.setActive()
                 startLoopback()
@@ -78,6 +85,13 @@ class PocService : Service() {
             override fun onUnhold() { log("UNHOLD"); phase.value = CallPhase.Talking }
             override fun onAudioRoute(route: String) { log("Audio route: $route"); audioRoute.value = route }
         })
+    }
+
+    /** Nobody pressed the helmet button in time: answer for them. */
+    private fun autoAnswer() {
+        if (phase.value != CallPhase.Ringing) return
+        log("AUTO-ANSWERED after $AUTO_ANSWER_SECONDS s")
+        telecom.answer()
     }
 
     private fun startLoopback() {
@@ -137,6 +151,7 @@ class PocService : Service() {
         stopSelf()
         phase.value = CallPhase.Idle
         audioRoute.value = null
+        autoAnswerAt.value = null
         log("Test finished")
     }
 
@@ -164,6 +179,8 @@ class PocService : Service() {
         val phase = MutableStateFlow(CallPhase.Idle)
         /** Telecom's latest audio route name while a call is up (e.g. "BLUETOOTH"). */
         val audioRoute = MutableStateFlow<String?>(null)
+        /** When the ringing call will answer by itself (epoch ms), or null. */
+        val autoAnswerAt = MutableStateFlow<Long?>(null)
         private val time = SimpleDateFormat("HH:mm:ss", Locale.US)
 
         fun log(line: String) {

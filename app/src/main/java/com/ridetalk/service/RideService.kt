@@ -28,6 +28,7 @@ import com.ridetalk.session.Tone
 import com.ridetalk.telecom.RideConnectionService
 import com.ridetalk.telecom.TelecomGateway
 import com.ridetalk.telecom.TelecomListener
+import com.ridetalk.ui.AUTO_ANSWER_SECONDS
 import com.ridetalk.ui.AppPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +68,7 @@ class RideService : Service() {
         telecom = TelecomGateway(this)
         telecom.registerAccount()
         link = NearbyLink(this, store.myDeviceId())
-        controller = RideController(scope, Ports(), ::config)
+        controller = RideController(scope, Ports(), ::config, autoAnswerMs = AUTO_ANSWER_SECONDS * 1000L)
         link.onMsg = { m -> if (m is Msg.Audio) controller.remoteAudio(m, ::play) else controller.remote(m) }
         link.onLinkUp = controller::linkUp
         link.onLinkDown = controller::linkDown

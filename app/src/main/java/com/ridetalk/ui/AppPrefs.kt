@@ -5,18 +5,20 @@ import android.os.Build
 import android.provider.Settings
 
 /** The few settings RideTalk keeps on this phone. */
+const val AUTO_ANSWER_SECONDS = 10
+
 class AppPrefs(private val context: Context) {
     private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** Answer the ringing helmet by itself after [AUTO_ANSWER_SECONDS] if nobody presses the button. */
+    var autoAnswer: Boolean
+        get() = p.getBoolean("auto_answer", true)
+        set(v) = p.edit().putBoolean("auto_answer", v).apply()
 
     /** Keep the screen on while the helmet is ringing or a call is live. */
     var keepScreenOn: Boolean
         get() = p.getBoolean("keep_screen_on", true)
         set(v) = p.edit().putBoolean("keep_screen_on", v).apply()
-
-    /** Answer a ride ring by itself, for helmets whose button can't answer RideTalk's call. */
-    var autoAnswer: Boolean
-        get() = p.getBoolean("auto_answer", false)
-        set(v) = p.edit().putBoolean("auto_answer", v).apply()
 
     /** The name the partner's phone shows for this one. Defaults to the phone's own name. */
     var myName: String
