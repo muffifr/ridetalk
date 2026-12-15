@@ -111,7 +111,7 @@ class RideController(
             when (m) {
                 is Msg.Start -> newSession()?.let { run(it, Event.Remote(m)) }
                 // A ride we're not in: tell the sender to stop, unless it already is.
-                is Msg.HangUp, is Msg.Reject -> Unit
+                is Msg.HangUp, is Msg.Reject, is Msg.Bye -> Unit
                 else -> tellToStop(m.rideId)
             }
         }

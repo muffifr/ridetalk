@@ -95,7 +95,7 @@ fun homeHeadline(
     val canRide = phase == CallPhase.Idle && state.missing.isEmpty() && partner != null
     return when {
         canRide && !linkOn ->
-            Headline("Disconnected from $partner", "Tap Connect when you want to ride together.", StatusKind.Busy)
+            Headline("Disconnected from $partner", "Connect when you want to ride. Your partners can also connect to you.", StatusKind.Busy)
         canRide && linkUp -> Headline(
             "Ready to ride with $partner",
             if (helmetOk) "${helmet!!.name} is connected and the phones are linked."

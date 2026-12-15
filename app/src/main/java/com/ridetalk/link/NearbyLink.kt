@@ -24,12 +24,17 @@ import com.ridetalk.pairing.Partner
  * The offline link between the two phones, over Google Nearby Connections
  * (Bluetooth to find each other, then Wi-Fi Direct or hotspot when it can: see docs/latency.md).
  *
- * Two modes, never at once:
+ * Three modes, one at a time:
  * - **Pairing** ([startPairing]): both phones announce themselves on a separate service id and list
  *   who they see. Nothing connects; each rider confirms the 4-digit code on their own screen.
  * - **Armed** ([arm]): both phones look only for their stored partner, connect as soon as they see
  *   each other, and stay connected. If the link drops they search again and reconnect by themselves,
  *   retrying every [RETRY_MS].
+ * - **Free** ([listen]): not linked to anyone. The phone only announces itself, marked free, and accepts
+ *   the first saved partner that asks; it then stays linked to that partner as if armed for it.
+ *
+ * In every mode a saved partner ([savedPartner]) that asks while this phone isn't linked is accepted,
+ * so either rider can connect to any of their saved partners at will.
  *
  * Every message, audio included, is its own BYTES payload (no STREAM payloads: they add delay).
  * All callbacks arrive on the main thread.
@@ -53,6 +58,13 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     /** The partner announced a new name or picture: the caller stores it. */
     var onPartnerInfo: (Partner) -> Unit = {}
     private var partner: Partner? = null
+    /** Looks up a saved partner by device id: only they may connect. */
+    var savedPartner: (String) -> Partner? = { null }
+    /** A saved partner other than the armed one connected (or any, while free): the caller makes it current. */
+    var onJoined: (Partner) -> Unit = {}
+    private var free = false
+    /** Who is asking to connect, by endpoint, until the link is up. */
+    private val incoming = HashMap<String, Partner>()
     private var pairing: ((List<Partner>) -> Unit)? = null
     private val pairFound = LinkedHashMap<String, Partner>()
 
@@ -120,6 +132,22 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
     val isUp: Boolean get() = connected != null
 
+    /** The partner the link is up with, or null. */
+    val linkedId: String? get() = if (connected != null) partner?.deviceId else null
+
+    /** Not linked to anyone: announce this phone as free and wait for a saved partner to connect. */
+    fun listen(name: String, pic: ProfilePic) {
+        if (free && myName == name && myPic == pic && pairing == null) return
+        stop()
+        myName = name
+        myPic = pic
+        free = true
+        searching = true
+        client.startAdvertising(EndpointInfo.format(myDeviceId, name, pic, free = true), RIDE_SERVICE, lifecycle, advertising())
+            .addOnFailureListener { fail("Can't announce this phone", it) }
+        onLog("Free: waiting for a partner to connect")
+    }
+
     /** Sends one message to the partner, if linked. Safe from any thread. */
     fun send(m: Msg) {
         val id = connected
@@ -155,7 +183,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             partnerEndpoint = endpointId
             noteInfo(p)
             onLog("Found ${p.name}")
-            requestIfMine()
+            // A free phone never asks, so ask at once.
+            requestIfMine(force = EndpointInfo.isFree(info.endpointName))
             // If the partner hasn't asked within a few seconds (it may not see us), ask ourselves.
             main.removeCallbacks(fallback)
             main.postDelayed(fallback, FALLBACK_MS)
@@ -206,8 +235,9 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     private val lifecycle = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
             val p = EndpointInfo.parse(info.endpointName)
-            if (p != null && p.deviceId == partner?.deviceId && connected == null) {
-                noteInfo(p)
+            val known = p?.takeIf { it.deviceId == partner?.deviceId || savedPartner(it.deviceId) != null }
+            if (known != null && connected == null) {
+                incoming[endpointId] = known
                 client.acceptConnection(endpointId, payloads)
             } else {
                 client.rejectConnection(endpointId)
@@ -216,7 +246,21 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
             connecting = false
+            val who = incoming.remove(endpointId)
             if (result.status.statusCode == ConnectionsStatusCodes.STATUS_OK) {
+                if (connected != null) {
+                    // Two saved partners asked at once: keep the first.
+                    client.disconnectFromEndpoint(endpointId)
+                    return
+                }
+                if (who != null && who.deviceId != partner?.deviceId) {
+                    // A saved partner connected to us: they become the one this phone stays linked to.
+                    partner = who
+                    onJoined(who)
+                } else if (who != null) {
+                    noteInfo(who)
+                }
+                free = false
                 connected = endpointId
                 // A point-to-point link carries one partner; searching on would only slow it down.
                 stopSearching()
@@ -273,6 +317,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         main.removeCallbacks(fallback)
         val wasUp = connected != null
         partner = null
+        free = false
+        incoming.clear()
         pairing = null
         pairFound.clear()
         partnerEndpoint = null

@@ -39,8 +39,10 @@ import kotlinx.coroutines.launch
 /**
  * Keeps this phone linked to its partner's and runs rides, with the screen off and the app closed.
  *
- * - **Armed** (after the app opens with a partner): a foreground service holds the Nearby link,
- *   so a Start ride on either phone rings both helmets.
+ * - **Armed** (Connect tapped for one of the saved partners): a foreground service holds the Nearby link,
+ *   so a Start ride on either phone starts the ride on both.
+ * - **Free** (saved partners, but disconnected): the phone waits for any saved partner to connect to it.
+ *   Disconnecting on one phone tells the other ([Msg.Bye]), so both end up free.
  * - **Pairing:** the same service runs the pairing search, so the radio is never used twice.
  */
 class RideService : Service() {
@@ -60,6 +62,8 @@ class RideService : Service() {
     private lateinit var route: HelmetRoute
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var audio: AudioEngine? = null
+    /** Saying goodbye to the partner: the link is let go of a moment later, then [arm] runs again. */
+    private var leaving = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -70,17 +74,28 @@ class RideService : Service() {
         link = NearbyLink(this, store.myDeviceId())
         route = HelmetRoute(this, PocService::log)
         controller = RideController(scope, Ports(), ::config, log = PocService::log)
-        link.onMsg = { m -> if (m is Msg.Audio) controller.remoteAudio(m, ::play) else controller.remote(m) }
+        link.savedPartner = store::find
+        link.onMsg = { m ->
+            when (m) {
+                is Msg.Audio -> controller.remoteAudio(m, ::play)
+                is Msg.Bye -> main.post(::partnerLeft)
+                else -> controller.remote(m)
+            }
+        }
+        link.onJoined = { p ->
+            PocService.log("${p.name} connected")
+            store.set(p)
+            prefs.linkOn = true
+            controller.partnerChanged()
+        }
         link.onLinkUp = controller::linkUp
         link.onLinkDown = controller::linkDown
         link.onLog = PocService::log
         link.onError = { linkError.value = it }
         link.onPartnerInfo = { p ->
             // Same partner, new name or picture: keep it so the screens and the next ride show it.
-            if (store.get()?.deviceId == p.deviceId) {
-                store.set(p)
-                controller.partnerChanged()
-            }
+            store.update(p)
+            controller.partnerChanged()
         }
         calls = RealCallWatcher(this, controller::realCallRinging, controller::realCallAnswered, controller::realCallEnded)
         scope.launch {
@@ -103,9 +118,17 @@ class RideService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground(ui.value)
         when (intent?.action) {
-            ACTION_ARM, null -> {
-                main.removeCallbacksAndMessages(null) // a Connect right after Disconnect wins
-                arm()
+            ACTION_ARM, null -> arm()
+            ACTION_CONNECT -> {
+                // Between rides only: connect to this saved partner, saying goodbye to the current one first.
+                val p = intent.getStringExtra(EXTRA_ID)?.let(store::find)
+                if (p != null && !rideActive()) {
+                    PocService.log("Connect to ${p.name} tapped")
+                    store.set(p)
+                    prefs.linkOn = true
+                    controller.partnerChanged()
+                    arm()
+                }
             }
             ACTION_START_RIDE -> {
                 PocService.log("Start ride tapped (link up: ${link.isUp})")
@@ -116,7 +139,12 @@ class RideService : Service() {
                 linkError.value = null
                 pairing.value = true
                 found.value = emptyList()
-                link.startPairing(prefs.myName, prefs.myPic) { found.value = it }
+                // Pairing uses the radio: tell a linked partner we're going, so their phone disconnects too.
+                val wait = if (link.linkedId != null) BYE_MS else 0L
+                if (wait > 0) link.send(Msg.Bye())
+                main.postDelayed({
+                    if (pairing.value) link.startPairing(prefs.myName, prefs.myPic) { found.value = it }
+                }, wait)
             }
             ACTION_PAIR_STOP -> {
                 pairing.value = false
@@ -139,33 +167,78 @@ class RideService : Service() {
                 arm()
             }
             ACTION_DISCONNECT -> {
-                // The rider turned the link off: end any ride (telling the partner), then let go of the link.
+                // The rider turned the link off: end any ride (telling the partner), then say goodbye
+                // so the partner's phone disconnects too, and wait free for any saved partner.
                 PocService.log("Disconnect tapped")
+                prefs.linkOn = false
                 controller.hangUp()
+                leaving = true
                 main.postDelayed({
-                    link.stop()
-                    shutDown()
-                }, 500)
+                    leaving = false
+                    arm()
+                }, HANG_UP_MS)
             }
             ACTION_FORGET -> {
                 // The app only offers this between rides.
-                store.clear()
+                intent.getStringExtra(EXTRA_ID)?.let { id ->
+                    store.find(id)?.let { PocService.log("Forgot ${it.name}") }
+                    val wasCurrent = store.get()?.deviceId == id
+                    store.remove(id)
+                    // Forgetting the current partner disconnects; it never switches to another one by itself.
+                    if (wasCurrent && store.all().isNotEmpty()) prefs.linkOn = false
+                }
                 controller.partnerChanged()
-                link.stop()
-                shutDown()
+                arm()
             }
         }
         return START_STICKY
     }
 
+    private fun rideActive() = ui.value.state != State.Idle
+
+    /**
+     * Puts the link in the mode the settings ask for: armed for the current partner, free (no partner
+     * chosen, or disconnected), or off (no saved partner). Leaving a linked partner says goodbye first.
+     */
     private fun arm() {
-        val p = store.get()
-        if (p == null || !prefs.linkOn) {
-            if (!pairing.value && ui.value.state == State.Idle) shutDown()
+        if (leaving || pairing.value) return
+        val want = store.get()?.takeIf { prefs.linkOn }
+        val linked = link.linkedId
+        if (linked != null && linked != want?.deviceId) {
+            PocService.log("Telling ${store.find(linked)?.name ?: "the partner"} we're disconnecting")
+            leaving = true
+            link.send(Msg.Bye())
+            main.postDelayed({
+                leaving = false
+                link.stop()
+                arm()
+            }, BYE_MS)
             return
         }
-        calls.start()
-        link.arm(p, prefs.myName, prefs.myPic)
+        when {
+            want != null -> {
+                calls.start()
+                link.arm(want, prefs.myName, prefs.myPic)
+            }
+            store.all().isNotEmpty() -> {
+                calls.start()
+                link.listen(prefs.myName, prefs.myPic)
+            }
+            else -> {
+                link.stop()
+                if (ui.value.state == State.Idle) shutDown()
+            }
+        }
+    }
+
+    /** The partner tapped Disconnect (or connected to someone else): disconnect here too, then wait free. */
+    private fun partnerLeft() {
+        PocService.log("${store.get()?.name ?: "Partner"} disconnected, so this phone disconnects too")
+        prefs.linkOn = false
+        controller.hangUp()
+        // Let go of the link without saying goodbye back.
+        link.stop()
+        arm()
     }
 
     private fun shutDown() {
@@ -228,10 +301,14 @@ class RideService : Service() {
                 s.state == State.Reconnecting -> "Reconnecting to ${s.partnerName}"
                 s.state == State.OnHold -> "Ride on hold"
                 s.linkUp -> "Ready to ride with ${s.partnerName}"
+                !prefs.linkOn -> "Disconnected"
                 else -> "Looking for ${s.partnerName ?: "your partner"}"
             },
         )
-        .setContentText("RideTalk keeps the link to your partner's phone open.")
+        .setContentText(
+            if (!prefs.linkOn && !pairing.value) "Your partners can connect to this phone from their RideTalk."
+            else "RideTalk keeps the link to your partner's phone open.",
+        )
         .setOngoing(true)
         .setContentIntent(
             PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
@@ -281,6 +358,11 @@ class RideService : Service() {
         const val ACTION_CONFIRM_PAIR = "com.ridetalk.ride.CONFIRM_PAIR"
         const val ACTION_FORGET = "com.ridetalk.ride.FORGET"
         const val ACTION_DISCONNECT = "com.ridetalk.ride.DISCONNECT"
+        const val ACTION_CONNECT = "com.ridetalk.ride.CONNECT"
+        /** Time for a ride's hang-up to reach the partner before the link changes. */
+        private const val HANG_UP_MS = 500L
+        /** Time for the goodbye to reach the partner before the link is let go of. */
+        private const val BYE_MS = 400L
         private const val EXTRA_ID = "id"
         private const val EXTRA_NAME = "name"
         private const val EXTRA_PIC = "pic"
@@ -300,6 +382,16 @@ class RideService : Service() {
 
         fun send(context: Context, action: String) {
             context.startForegroundService(Intent(context, RideService::class.java).setAction(action))
+        }
+
+        /** Connect to the saved partner [p] (between rides). */
+        fun connect(context: Context, p: Partner) {
+            context.startForegroundService(Intent(context, RideService::class.java).setAction(ACTION_CONNECT).putExtra(EXTRA_ID, p.deviceId))
+        }
+
+        /** Remove the saved partner [p] (between rides). */
+        fun forget(context: Context, p: Partner) {
+            context.startForegroundService(Intent(context, RideService::class.java).setAction(ACTION_FORGET).putExtra(EXTRA_ID, p.deviceId))
         }
 
         fun confirmPair(context: Context, p: Partner) {

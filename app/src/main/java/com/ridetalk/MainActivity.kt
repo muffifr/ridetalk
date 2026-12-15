@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefs: AppPrefs
     private lateinit var partners: PartnerStore
     private var partner by mutableStateOf<Partner?>(null)
+    private var partnerList by mutableStateOf<List<Partner>>(emptyList())
     private var linkOn by mutableStateOf(true)
     private var phoneState by mutableStateOf<PhoneState?>(null)
     /** Set after the rider answered the permission prompt without allowing everything. */
@@ -77,7 +78,10 @@ class MainActivity : ComponentActivity() {
 
     private fun refresh() {
         phoneState = PhoneState.read(this)
+        // The service changes these too: a partner connects to us, or disconnects from both phones.
         partner = partners.get()
+        partnerList = partners.all()
+        linkOn = prefs.linkOn
     }
 
     private fun applyKeepScreenOn(busy: Boolean) {
@@ -109,9 +113,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(busy) { applyKeepScreenOn(busy) }
-        // With a partner, keep the link armed so a ride from either phone rings both helmets.
-        LaunchedEffect(permsGranted, partner, linkOn) {
-            if (permsGranted && partner != null && linkOn) RideService.send(this@MainActivity, RideService.ACTION_ARM)
+        // With saved partners, keep the service up: linked to the current one, or free for any of them to connect.
+        val hasPartners = partnerList.isNotEmpty()
+        LaunchedEffect(permsGranted, hasPartners) {
+            if (permsGranted && hasPartners) RideService.send(this@MainActivity, RideService.ACTION_ARM)
         }
         // A ride or test call takes over the screen whatever page was open.
         LaunchedEffect(busy) { if (busy) screen = Screen.Home }
@@ -136,6 +141,13 @@ class MainActivity : ComponentActivity() {
                     ride = ride,
                     partner = partner?.name,
                     partnerPic = partner?.pic,
+                    partners = partnerList,
+                    currentId = partner?.deviceId,
+                    onConnectTo = { p ->
+                        partner = p
+                        linkOn = true
+                        RideService.connect(this, p)
+                    },
                     permsDeniedBefore = permsDeniedBefore,
                     onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
                     onHangUp = { PocService.send(this, PocService.ACTION_HANG_UP) },
@@ -144,8 +156,8 @@ class MainActivity : ComponentActivity() {
                     onHangUpRide = { RideService.send(this, RideService.ACTION_HANG_UP) },
                     linkOn = linkOn,
                     onConnect = {
-                        prefs.linkOn = true
                         linkOn = true
+                        partner?.let { RideService.connect(this, it) }
                     },
                     onDisconnect = {
                         prefs.linkOn = false
@@ -159,15 +171,14 @@ class MainActivity : ComponentActivity() {
                 Screen.Settings -> SettingsScreen(
                     prefs = prefs,
                     state = state,
-                    partner = partner?.name,
+                    partners = partnerList,
                     riding = riding,
                     onKeepScreenOnChanged = { applyKeepScreenOn(busy) },
                     onNameChanged = { RideService.send(this, RideService.ACTION_ARM) },
                     onPair = { screen = Screen.Pair },
-                    onForgetPartner = {
-                        RideService.send(this, RideService.ACTION_FORGET)
-                        partners.clear()
-                        refresh()
+                    onForgetPartner = { p ->
+                        RideService.forget(this, p)
+                        partnerList = partnerList.filter { it.deviceId != p.deviceId }
                     },
                     onOpenLog = { screen = Screen.Log },
                     onOpenHelmetCheck = { screen = Screen.HelmetCheck },

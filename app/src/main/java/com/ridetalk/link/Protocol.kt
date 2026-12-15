@@ -13,6 +13,9 @@ sealed class Msg {
     data class Hold(override val rideId: Long) : Msg()
     data class Unhold(override val rideId: Long) : Msg()
 
+    /** The other rider tapped Disconnect (or connected to someone else): this phone lets go of the link too. */
+    data class Bye(override val rideId: Long = 0) : Msg()
+
     /** 20 ms of 16 kHz mono PCM16 voice. */
     class Audio(override val rideId: Long, val seq: Int, val pcm: ByteArray) : Msg() {
         override fun toString() = "Audio(rideId=$rideId, seq=$seq, ${pcm.size} bytes)"
@@ -31,6 +34,7 @@ object Protocol {
     private const val HOLD: Byte = 5
     private const val UNHOLD: Byte = 6
     private const val AUDIO: Byte = 7
+    private const val BYE: Byte = 8
     private const val HEADER = 9
 
     fun encode(m: Msg): ByteArray = when (m) {
@@ -43,6 +47,7 @@ object Protocol {
         is Msg.HangUp -> header(HANG_UP, m.rideId, 0).array()
         is Msg.Hold -> header(HOLD, m.rideId, 0).array()
         is Msg.Unhold -> header(UNHOLD, m.rideId, 0).array()
+        is Msg.Bye -> header(BYE, m.rideId, 0).array()
         is Msg.Audio -> header(AUDIO, m.rideId, 4 + m.pcm.size).putInt(m.seq).put(m.pcm).array()
     }
 
@@ -58,6 +63,7 @@ object Protocol {
             HANG_UP -> Msg.HangUp(id)
             HOLD -> Msg.Hold(id)
             UNHOLD -> Msg.Unhold(id)
+            BYE -> Msg.Bye(id)
             AUDIO -> {
                 if (b.size < HEADER + 4) return null
                 val seq = buf.getInt()

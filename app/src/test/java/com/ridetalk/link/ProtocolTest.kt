@@ -19,6 +19,7 @@ class ProtocolTest {
         assertEquals(Msg.HangUp(id), roundTrip(Msg.HangUp(id)))
         assertEquals(Msg.Hold(id), roundTrip(Msg.Hold(id)))
         assertEquals(Msg.Unhold(id), roundTrip(Msg.Unhold(id)))
+        assertEquals(Msg.Bye(), roundTrip(Msg.Bye()))
 
         val pcm = ByteArray(640) { it.toByte() }
         val audio = roundTrip(Msg.Audio(id, 42, pcm))

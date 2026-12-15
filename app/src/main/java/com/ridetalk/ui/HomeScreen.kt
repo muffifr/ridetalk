@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ridetalk.R
+import com.ridetalk.pairing.Partner
 import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.service.RideUiState
 import com.ridetalk.update.UpdateBanner
@@ -224,6 +225,10 @@ fun HomeScreen(
     linkOn: Boolean,
     partner: String?,
     partnerPic: ProfilePic? = null,
+    /** Every saved partner; the current one is [currentId]. */
+    partners: List<Partner> = emptyList(),
+    currentId: String? = null,
+    onConnectTo: (Partner) -> Unit = {},
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
     onHangUp: () -> Unit,
@@ -285,6 +290,9 @@ fun HomeScreen(
         UpdateBanner(onOpenSettings)
         GlanceRow(glanceStrip(state, partner, linkOn, ride.linkUp))
         SetupList(state, permsDeniedBefore, onAskPermissions)
+        if (partners.isNotEmpty()) {
+            PartnerList(partners, currentId, linkOn, ride.linkUp, canPair = state.missing.isEmpty(), onConnectTo, onPair)
+        }
         Section(null) {
             SettingRow(
                 "Check your helmet",
@@ -296,5 +304,35 @@ fun HomeScreen(
             )
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/**
+ * Every saved partner. Tap one to connect to it: the phone says goodbye to the current partner first.
+ * The current partner's row shows the link instead.
+ */
+@Composable
+private fun PartnerList(
+    partners: List<Partner>,
+    currentId: String?,
+    linkOn: Boolean,
+    linkUp: Boolean,
+    canPair: Boolean,
+    onConnectTo: (Partner) -> Unit,
+    onPair: () -> Unit,
+) {
+    Section("Your partners") {
+        partners.forEachIndexed { i, p ->
+            if (i > 0) RowDivider()
+            val current = linkOn && p.deviceId == currentId
+            SettingRow(
+                p.name,
+                partnerRowDetail(current, linkUp),
+                leading = { Avatar(p.name, 40.dp, pic = p.pic) },
+                onClick = if (current) null else ({ onConnectTo(p) }),
+            )
+        }
+        RowDivider()
+        SettingRow("Pair a new partner", "Add someone else. Your saved partners stay.", RideIcons.Link, enabled = canPair, onClick = onPair)
     }
 }
