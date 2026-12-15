@@ -41,7 +41,7 @@ fun headline(phase: CallPhase, helmet: Helmet?, missing: List<Missing>, route: S
         Missing.Bluetooth in missing ->
             Headline("Bluetooth is off", "Turn on Bluetooth so RideTalk can reach your helmet.", StatusKind.Attention)
         Missing.Permissions in missing ->
-            Headline("RideTalk needs a permission", "Allow the microphone, Bluetooth and notifications below.", StatusKind.Attention)
+            Headline("RideTalk needs a permission", "Allow the permissions in the list below.", StatusKind.Attention)
         helmet == null ->
             Headline("No helmet connected", "Turn on your helmet headset. If it's new, pair it in Bluetooth settings first.", StatusKind.Attention)
         !helmet.callAudio ->

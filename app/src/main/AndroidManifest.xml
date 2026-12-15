@@ -11,6 +11,19 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- the phone-to-phone link (Nearby Connections): find the partner's phone, then link over Wi-Fi -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- real phone calls always win: notice them ringing and ending -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- home screen: show whether Wi-Fi is on, and offer to lift battery limits so rides keep running in a pocket -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -49,6 +62,11 @@
             android:name=".debug.PocService"
             android:exported="false"
             android:foregroundServiceType="phoneCall|microphone" />
+
+        <service
+            android:name=".service.RideService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|phoneCall|microphone" />
 
         <receiver
             android:name=".telecom.RideActionReceiver"

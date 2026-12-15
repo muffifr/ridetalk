@@ -22,14 +22,24 @@ data class PhoneState(
     val permsGranted: Boolean,
     val batteryUnrestricted: Boolean,
 ) {
-    /** What's still missing, in the order the home screen lists it. The partner link isn't built yet. */
+    /** What's still missing on this phone, in the order the home screen lists it (the partner is shown apart). */
     val missing: List<Missing> get() = preflight(wifiOn, bluetoothOn, locationOn, permsGranted, hasPartner = true)
 
     companion object {
         fun neededPermissions(): Array<String> = buildList {
             add(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)
-            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            add(Manifest.permission.READ_PHONE_STATE)
+            if (Build.VERSION.SDK_INT >= 31) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }
+            // Finding the partner's phone needs location on Android 12L and older, "nearby devices" after.
+            if (Build.VERSION.SDK_INT <= 32) add(Manifest.permission.ACCESS_FINE_LOCATION)
+            if (Build.VERSION.SDK_INT >= 33) {
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }.toTypedArray()
 
         fun read(context: Context): PhoneState {
