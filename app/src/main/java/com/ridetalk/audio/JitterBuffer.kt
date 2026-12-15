@@ -3,7 +3,7 @@ package com.ridetalk.audio
 import java.util.TreeMap
 
 /**
- * Smooths out uneven arrival of 20 ms voice frames, while keeping the delay it adds as small
+ * Smooths out uneven arrival of voice frames ([frameMs] each, 10 ms in the intercom), while keeping the delay it adds as small
  * as the link allows.
  *
  * - Holds back a cushion of [target] frames before playing, plays silence for missing frames,
@@ -15,7 +15,10 @@ import java.util.TreeMap
  *   20–40 ms of buffering, and a choppy one buys only as much cushion as it needs.
  * - **Catch-up:** if the queue never fell below the cushion during a whole window, the extra
  *   frames are just sitting there adding delay (for example the sender's clock runs a little
- *   fast). One oldest frame is dropped per window to win that delay back without audible jumps.
+ *   fast, or the link delivered a burst after a stall). One oldest frame is dropped at the end of
+ *   the window, and the rest of the extra delay is won back by skipping **quiet** frames (pauses
+ *   between words, peak below [quietPeak]) as they come up, so it drains within a pause instead of
+ *   one frame every few seconds, and no speech is cut.
  *
  * With the defaults (`minTarget = maxTarget = targetFrames`) it behaves as a fixed buffer.
  * Thread-safe: push from the network thread, pop from the playback thread.
@@ -28,6 +31,8 @@ class JitterBuffer(
     private val maxTarget: Int = targetFrames,
     private val windowPops: Int = 100,
     private val calmWindows: Int = 3,
+    private val frameMs: Int = 20,
+    private val quietPeak: Int = 300,
 ) {
     init {
         require(minTarget in 1..targetFrames && targetFrames <= maxTarget && maxTarget <= maxFrames) {
@@ -58,11 +63,13 @@ class JitterBuffer(
     private var popsInWindow = 0
     private var lowWater = Int.MAX_VALUE
     private var calm = 0
+    /** Extra frames found sitting in the buffer, still to be skipped during a pause. */
+    private var excess = 0
 
     val size: Int @Synchronized get() = frames.size
 
-    /** Delay this buffer adds right now, in ms (20 ms frames). */
-    val delayMs: Int @Synchronized get() = frames.size * FRAME_MS
+    /** Delay this buffer adds right now, in ms. */
+    val delayMs: Int @Synchronized get() = frames.size * frameMs
 
     @Synchronized
     fun push(seq: Int, pcm: ByteArray) {
@@ -98,6 +105,7 @@ class JitterBuffer(
     }
 
     private fun next(): ByteArray {
+        skipQuiet()
         val expected = (lastSeq ?: (frames.firstKey() - 1)) + 1
         if (frames.containsKey(expected)) return take(expected)
         // Frames were trimmed ahead of us: jump forward rather than play a run of silence.
@@ -106,14 +114,40 @@ class JitterBuffer(
         return silence()
     }
 
+    /** Winning back extra delay: drop the next frame if it is a pause and the cushion stays full. */
+    private fun skipQuiet() {
+        while (excess > 0 && frames.size > target) {
+            val first = frames.firstEntry()
+            val expected = (lastSeq ?: (first.key - 1)) + 1
+            if (first.key != expected || !isQuiet(first.value)) return
+            frames.pollFirstEntry()
+            lastSeq = first.key
+            dropped++
+            excess--
+        }
+        if (frames.size <= target) excess = 0
+    }
+
+    private fun isQuiet(pcm: ByteArray): Boolean {
+        var i = 0
+        while (i + 1 < pcm.size) {
+            val v = (pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8)
+            if (v > quietPeak || v < -quietPeak) return false
+            i += 2
+        }
+        return true
+    }
+
     /** Called after each pop while playing: watch the low-water mark and adapt once per window. */
     private fun track() {
         if (frames.size < lowWater) lowWater = frames.size
         if (++popsInWindow < windowPops) return
         if (lowWater >= target && frames.isNotEmpty()) {
-            // Never dipped into the cushion: drop one stale frame to cut the delay.
+            // Never dipped into the cushion: drop one stale frame to cut the delay now, and skip
+            // the rest of the extra frames during the next pauses.
             lastSeq = frames.pollFirstEntry().key
             dropped++
+            excess = lowWater - target
         }
         if (++calm >= calmWindows && target > minTarget) {
             target--
@@ -125,6 +159,7 @@ class JitterBuffer(
 
     private fun underrun() {
         underruns++
+        excess = 0
         if (target < maxTarget) target++
         calm = 0
         resetWindow()

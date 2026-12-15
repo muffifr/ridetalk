@@ -111,6 +111,18 @@ class RideService : Service() {
         return RideController.Config(p.name, prefs.myName)
     }
 
+    /** Every few seconds of a ride: how much delay this phone adds, for the Test log. */
+    private val audioStats = object : Runnable {
+        override fun run() {
+            val a = audio ?: return
+            PocService.log(
+                "Audio: ~${a.estimatedDelayMs} ms buffered here, late frames ${a.underruns}, " +
+                    "skipped ${a.dropped}, speaker underruns ${a.speakerUnderruns}",
+            )
+            main.postDelayed(this, STATS_MS)
+        }
+    }
+
     private fun play(seq: Int, pcm: ByteArray) {
         audio?.playIncoming(seq, pcm)
     }
@@ -276,9 +288,12 @@ class RideService : Service() {
             audio?.stop()
             // A fresh engine (and jitter buffer) each time: sequence numbers restart with each ride.
             audio = AudioEngine(controller::capturedFrame).also { it.start() }
+            main.removeCallbacks(audioStats)
+            main.postDelayed(audioStats, STATS_MS)
         }
 
         override fun stopAudio() {
+            main.removeCallbacks(audioStats)
             audio?.stop()
             audio = null
         }
@@ -350,6 +365,7 @@ class RideService : Service() {
     }
 
     companion object {
+        private const val STATS_MS = 10_000L
         const val ACTION_ARM = "com.ridetalk.ride.ARM"
         const val ACTION_START_RIDE = "com.ridetalk.ride.START"
         const val ACTION_HANG_UP = "com.ridetalk.ride.HANG_UP"
