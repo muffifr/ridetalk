@@ -38,8 +38,8 @@ private sealed interface UpdState {
     data class Failed(val message: String) : UpdState
 }
 
-private const val PREFS = "updates"
-private const val KEY_AUTO = "check_on_start"
+internal const val PREFS = "updates"
+internal const val KEY_AUTO = "check_on_start"
 
 /** The Updates card: current version, Check for updates, and the download / install flow. */
 @Composable
