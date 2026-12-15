@@ -153,10 +153,6 @@ fun HomeScreen(
             else -> {
                 val blocker = startRideBlocker(partner, linkOn, ride.linkUp)
                 MainAction("Start ride", enabled = blocker == null, onClick = onStartRide)
-                // When the phones are still looking for each other, the status card already says so.
-                if (blocker == null) {
-                    Hint("Both phones join the call straight away. No helmet? The phone's speaker, or wired earphones, are used.")
-                }
                 TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text("Disconnect from $partner") }
             }
         }
