@@ -5,9 +5,9 @@ import com.ridetalk.session.State
 /** The status card while a ride is on; null between rides. */
 fun rideHeadline(state: State, partner: String): Headline? = when (state) {
     State.Idle, State.Ended -> null
-    State.Ringing -> Headline("Ride with $partner", "Both helmets are ringing. Answer with your helmet button.", StatusKind.Busy)
-    State.WaitingForPartner -> Headline("Waiting for $partner", "You're on. $partner still has to answer.", StatusKind.Busy)
-    State.Live -> Headline("Talking with $partner", "Just talk. Hang up with the helmet button.", StatusKind.Ready)
+    State.Ringing, State.WaitingForPartner ->
+        Headline("Connecting to $partner", "Both phones are joining the ride call.", StatusKind.Busy)
+    State.Live -> Headline("Talking with $partner", "Just talk. Tap Hang up to end the ride for both of you.", StatusKind.Ready)
     State.Reconnecting -> Headline(
         "Reconnecting to $partner",
         "The phones lost each other. Stay close: it reconnects by itself for up to 2 minutes.",

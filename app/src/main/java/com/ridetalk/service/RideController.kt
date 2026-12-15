@@ -49,20 +49,17 @@ class RideController(
     private val ports: RidePorts,
     private val config: () -> Config?,
     private val newRideId: () -> Long = { Random.nextLong(1, Long.MAX_VALUE) },
-    private val autoAnswerMs: Long = 10_000L,
     /** Step-by-step ride log, for the Test log screen. */
     private val log: (String) -> Unit = {},
 ) {
-    /** Null when there is no partner. [autoAnswer]: answer by itself after [autoAnswerMs] if no button press. */
-    data class Config(val partnerName: String, val myName: String, val autoAnswer: Boolean)
+    /** Null when there is no partner. */
+    data class Config(val partnerName: String, val myName: String)
 
     private val _ui = MutableStateFlow(RideUiState(partnerName = config()?.partnerName))
     val ui: StateFlow<RideUiState> = _ui
 
     private var session: RideSession? = null
     private val timers = mutableMapOf<TimerKind, Job>()
-    private var autoAnswerJob: Job? = null
-    private var autoAnswer = false
     private val seq = AtomicInteger()
     /** Rides we already told to hang up, so stray audio doesn't trigger 50 messages a second. */
     private val toldToStop = ArrayDeque<Long>()
@@ -89,7 +86,10 @@ class RideController(
     /** A real phone call started ringing. */
     fun realCallRinging() = callEvent(Event.RealCallIncoming)
 
-    /** No real call is up any more: Telecom doesn't take the ride off hold by itself. */
+    /** A real phone call was answered: the ride goes on hold. */
+    fun realCallAnswered() = callEvent(Event.LocalHold)
+
+    /** No real call is up any more: the ride comes off hold. */
     fun realCallEnded() = callEvent(Event.LocalUnhold)
 
     fun linkUp() = post {
@@ -142,9 +142,8 @@ class RideController(
         val c = config() ?: return null
         _ui.update { it.copy(partnerName = c.partnerName) }
         seq.set(0)
-        autoAnswer = c.autoAnswer
-        // The session's own auto-answer is instant; here the helmet rings first and answers after a pause.
-        return RideSession(c.partnerName, c.myName, autoAnswer = false).also { session = it }
+        // No ringing: both phones join the moment a ride starts (the user's choice), so every ride answers itself.
+        return RideSession(c.partnerName, c.myName, autoAnswer = true).also { session = it }
     }
 
     private fun tellToStop(rideId: Long) {
@@ -160,16 +159,7 @@ class RideController(
         val fx = s.handle(e)
         log("Ride: ${describe(e)} | $before -> ${s.state} | " + fx.joinToString { describe(it) })
         for (f in fx) when (f) {
-            Effect.ShowIncoming -> {
-                ports.showIncoming(_ui.value.partnerName ?: "Partner")
-                if (autoAnswer) {
-                    autoAnswerJob?.cancel()
-                    autoAnswerJob = scope.launch {
-                        delay(autoAnswerMs)
-                        if (session === s && s.state == State.Ringing) run(s, Event.LocalAnswer)
-                    }
-                }
-            }
+            Effect.ShowIncoming -> ports.showIncoming(_ui.value.partnerName ?: "Partner")
             Effect.SetActive -> ports.setActive()
             Effect.SetHold -> ports.setHold()
             Effect.Disconnect -> if (toneMs > 0) {
@@ -200,8 +190,6 @@ class RideController(
         if (s.state == State.Ended) {
             timers.values.forEach { it.cancel() }
             timers.clear()
-            autoAnswerJob?.cancel()
-            autoAnswerJob = null
             session = null
         }
         val now = session

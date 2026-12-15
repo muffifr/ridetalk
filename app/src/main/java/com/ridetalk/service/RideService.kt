@@ -11,7 +11,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.telecom.DisconnectCause
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -25,10 +24,6 @@ import com.ridetalk.pairing.PartnerStore
 import com.ridetalk.session.Event
 import com.ridetalk.session.State
 import com.ridetalk.session.Tone
-import com.ridetalk.telecom.RideConnectionService
-import com.ridetalk.telecom.TelecomGateway
-import com.ridetalk.telecom.TelecomListener
-import com.ridetalk.ui.AUTO_ANSWER_SECONDS
 import com.ridetalk.ui.AppPrefs
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -58,10 +53,10 @@ class RideService : Service() {
 
     private lateinit var store: PartnerStore
     private lateinit var prefs: AppPrefs
-    private lateinit var telecom: TelecomGateway
     private lateinit var link: NearbyLink
     private lateinit var calls: RealCallWatcher
     private lateinit var controller: RideController
+    private lateinit var route: HelmetRoute
     @Volatile private var audio: AudioEngine? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -70,18 +65,15 @@ class RideService : Service() {
         super.onCreate()
         store = PartnerStore(this)
         prefs = AppPrefs(this)
-        telecom = TelecomGateway(this)
-        telecom.registerAccount()
         link = NearbyLink(this, store.myDeviceId())
-        controller = RideController(
-            scope, Ports(), ::config, autoAnswerMs = AUTO_ANSWER_SECONDS * 1000L, log = PocService::log,
-        )
+        route = HelmetRoute(this, PocService::log)
+        controller = RideController(scope, Ports(), ::config, log = PocService::log)
         link.onMsg = { m -> if (m is Msg.Audio) controller.remoteAudio(m, ::play) else controller.remote(m) }
         link.onLinkUp = controller::linkUp
         link.onLinkDown = controller::linkDown
         link.onLog = PocService::log
         link.onError = { linkError.value = it }
-        calls = RealCallWatcher(this, controller::realCallRinging, controller::realCallEnded)
+        calls = RealCallWatcher(this, controller::realCallRinging, controller::realCallAnswered, controller::realCallEnded)
         scope.launch {
             controller.ui.collect {
                 ui.value = it
@@ -92,7 +84,7 @@ class RideService : Service() {
 
     private fun config(): RideController.Config? {
         val p = store.get() ?: return null
-        return RideController.Config(p.name, prefs.myName, prefs.autoAnswer)
+        return RideController.Config(p.name, prefs.myName)
     }
 
     private fun play(seq: Int, pcm: ByteArray) {
@@ -165,48 +157,22 @@ class RideService : Service() {
         calls.stop()
         audio?.stop()
         audio = null
+        route.stop()
         scope.cancel()
         ui.value = ui.value.copy(state = State.Idle, linkUp = false)
         super.onDestroy()
     }
 
-    /** Carries out what the ride decides, on the controller's thread. */
+    /**
+     * Carries out what the ride decides, on the controller's thread.
+     * No phone call and no ringing (the user's choice): a ride goes straight to the helmet's call audio.
+     */
     private inner class Ports : RidePorts {
-        private val listener = object : TelecomListener {
-            override fun onAnswer() = call("answered", Event.LocalAnswer)
-            override fun onReject() = call("rejected", Event.LocalReject)
-            override fun onHangUp() = call("hung up", Event.LocalHangUp)
-            override fun onHold() = call("on hold", Event.LocalHold)
-            override fun onUnhold() = call("off hold", Event.LocalUnhold)
-
-            private fun call(what: String, e: Event) {
-                PocService.log("Phone call system: $what")
-                controller.callEvent(e)
-            }
-            override fun onAudioRoute(route: String) {
-                PocService.log("Ride audio route: $route")
-                PocService.audioRoute.value = route
-            }
-        }
-
-        override fun showIncoming(partnerName: String) {
-            // A call left over from the last ride would take this ride's place: end it first.
-            if (RideConnectionService.current != null) telecom.disconnect(DisconnectCause.LOCAL)
-            PocService.log("Ringing helmet for ride with $partnerName (can ring: ${runCatching { telecom.canRing() }.getOrNull()})")
-            try {
-                telecom.showIncomingRide(partnerName, listener)
-            } catch (e: Exception) {
-                PocService.log("Couldn't ring: $e")
-                controller.callEvent(Event.LocalReject)
-            }
-        }
-
-        override fun setActive() = telecom.setActive()
-        override fun setHold() = telecom.setOnHold()
-        override fun disconnect() {
-            telecom.disconnect(DisconnectCause.LOCAL)
-            PocService.audioRoute.value = null
-        }
+        override fun showIncoming(partnerName: String) = PocService.log("Joining ride with $partnerName")
+        override fun setActive() = route.start()
+        /** A real phone call took over: give it the helmet. */
+        override fun setHold() = route.stop()
+        override fun disconnect() = route.stop()
 
         override fun send(m: Msg) = link.send(m)
 
