@@ -117,6 +117,33 @@ fun PicIcon.vector(): ImageVector? = when (this) {
     PicIcon.ThumbUp -> Icons.Filled.ThumbUp
     PicIcon.Wrench -> Icons.Filled.Build
     PicIcon.Pin -> Icons.Filled.LocationOn
+    PicIcon.Helmet -> RideIcons.MSportsMotorsports
+    PicIcon.Speedometer -> RideIcons.MSpeed
+    PicIcon.Fuel -> RideIcons.MLocalGasStation
+    PicIcon.Map -> RideIcons.MMap
+    PicIcon.Compass -> RideIcons.MExplore
+    PicIcon.Navigation -> RideIcons.MNavigation
+    PicIcon.Fire -> RideIcons.MLocalFireDepartment
+    PicIcon.Trophy -> RideIcons.MEmojiEvents
+    PicIcon.Paw -> RideIcons.MPets
+    PicIcon.Sun -> RideIcons.MWbSunny
+    PicIcon.Moon -> RideIcons.MNightlight
+    PicIcon.Cloud -> RideIcons.MCloud
+    PicIcon.Snow -> RideIcons.MAcUnit
+    PicIcon.Drop -> RideIcons.MWaterDrop
+    PicIcon.Leaf -> RideIcons.MEco
+    PicIcon.Coffee -> RideIcons.MLocalCafe
+    PicIcon.Gamepad -> RideIcons.MSportsEsports
+    PicIcon.Rocket -> RideIcons.MRocketLaunch
+    PicIcon.Globe -> RideIcons.MPublic
+    PicIcon.Shield -> RideIcons.MShield
+    PicIcon.Diamond -> RideIcons.MDiamond
+    PicIcon.Bicycle -> RideIcons.MDirectionsBike
+    PicIcon.Car -> RideIcons.MDirectionsCar
+    PicIcon.Camera -> RideIcons.MCameraAlt
+    PicIcon.Smile -> RideIcons.MSentimentVerySatisfied
+    PicIcon.Tree -> RideIcons.MPark
+    PicIcon.Anchor -> RideIcons.MAnchor
 }
 
 /**
