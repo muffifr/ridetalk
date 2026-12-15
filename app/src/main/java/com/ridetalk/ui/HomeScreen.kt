@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -155,16 +157,35 @@ private fun Hint(text: String) = Text(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
 )
 
-/** Helmet, partner link and phone, side by side, like a headset app's device status. */
+/**
+ * Helmet, partner link and phone, side by side, like a headset app's device status.
+ * On narrow screens (or with very large text) the three would squeeze their words, so they stack as rows.
+ */
 @Composable
 private fun GlanceRow(g: GlanceStrip) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        GlanceTile(RideIcons.Headset, g.helmet.label, g.helmet.value, g.helmet.kind, Modifier.weight(1f).fillMaxHeight())
-        GlanceTile(
-            if (g.partner.kind == null) RideIcons.LinkOff else RideIcons.Link,
-            g.partner.label, g.partner.value, g.partner.kind, Modifier.weight(1f).fillMaxHeight(),
-        )
-        GlanceTile(RideIcons.Smartphone, g.phone.label, g.phone.value, g.phone.kind, Modifier.weight(1f).fillMaxHeight())
+    val items = listOf(
+        RideIcons.Headset to g.helmet,
+        (if (g.partner.kind == null) RideIcons.LinkOff else RideIcons.Link) to g.partner,
+        RideIcons.Smartphone to g.phone,
+    )
+    val scale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth / scale >= 340.dp) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((icon, it) in items) GlanceTile(icon, it.label, it.value, it.kind, Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            Section(null) {
+                items.forEachIndexed { i, (icon, it) ->
+                    if (i > 0) RowDivider()
+                    val t = it.kind?.let { k -> tone(k) }
+                    SettingRow(
+                        it.label, it.value, icon,
+                        iconTint = t?.strong, iconContainer = t?.container,
+                    )
+                }
+            }
+        }
     }
 }
 
