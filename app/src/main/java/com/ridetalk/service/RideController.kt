@@ -50,6 +50,8 @@ class RideController(
     private val config: () -> Config?,
     private val newRideId: () -> Long = { Random.nextLong(1, Long.MAX_VALUE) },
     private val autoAnswerMs: Long = 10_000L,
+    /** Step-by-step ride log, for the Test log screen. */
+    private val log: (String) -> Unit = {},
 ) {
     /** Null when there is no partner. [autoAnswer]: answer by itself after [autoAnswerMs] if no button press. */
     data class Config(val partnerName: String, val myName: String, val autoAnswer: Boolean)
@@ -154,7 +156,10 @@ class RideController(
 
     private fun run(s: RideSession, e: Event) {
         var toneMs = 0L
-        for (f in s.handle(e)) when (f) {
+        val before = s.state
+        val fx = s.handle(e)
+        log("Ride: ${describe(e)} | $before -> ${s.state} | " + fx.joinToString { describe(it) })
+        for (f in fx) when (f) {
             Effect.ShowIncoming -> {
                 ports.showIncoming(_ui.value.partnerName ?: "Partner")
                 if (autoAnswer) {
@@ -202,6 +207,13 @@ class RideController(
         val now = session
         liveRideId = if (now != null && now.state == State.Live) now.rideId else null
         _ui.update { it.copy(state = now?.state ?: State.Idle) }
+    }
+
+    private fun describe(e: Event): String = if (e is Event.Remote) "got ${e.msg}" else e.toString()
+
+    private fun describe(f: Effect): String = when (f) {
+        is Effect.Send -> "send ${f.msg}"
+        else -> f.toString()
     }
 
     companion object {

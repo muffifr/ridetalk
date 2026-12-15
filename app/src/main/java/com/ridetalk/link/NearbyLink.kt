@@ -113,8 +113,13 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
     /** Sends one message to the partner, if linked. Safe from any thread. */
     fun send(m: Msg) {
-        val id = connected ?: return
+        val id = connected
+        if (id == null) {
+            if (m !is Msg.Audio) onLog("Not linked: couldn't send $m")
+            return
+        }
         client.sendPayload(id, Payload.fromBytes(Protocol.encode(m)))
+            .addOnFailureListener { if (m !is Msg.Audio) onLog("Send failed for $m: ${it.message}") }
     }
 
     private fun search() {

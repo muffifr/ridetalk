@@ -30,6 +30,7 @@ import com.ridetalk.telecom.TelecomGateway
 import com.ridetalk.telecom.TelecomListener
 import com.ridetalk.ui.AUTO_ANSWER_SECONDS
 import com.ridetalk.ui.AppPrefs
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,7 +50,11 @@ import kotlinx.coroutines.launch
 class RideService : Service() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default.limitedParallelism(1) +
+            // A failing step must not take the whole service (and the partner link) down with it.
+            CoroutineExceptionHandler { _, e -> PocService.log("Ride error: $e") },
+    )
 
     private lateinit var store: PartnerStore
     private lateinit var prefs: AppPrefs
@@ -68,7 +73,9 @@ class RideService : Service() {
         telecom = TelecomGateway(this)
         telecom.registerAccount()
         link = NearbyLink(this, store.myDeviceId())
-        controller = RideController(scope, Ports(), ::config, autoAnswerMs = AUTO_ANSWER_SECONDS * 1000L)
+        controller = RideController(
+            scope, Ports(), ::config, autoAnswerMs = AUTO_ANSWER_SECONDS * 1000L, log = PocService::log,
+        )
         link.onMsg = { m -> if (m is Msg.Audio) controller.remoteAudio(m, ::play) else controller.remote(m) }
         link.onLinkUp = controller::linkUp
         link.onLinkDown = controller::linkDown
@@ -96,7 +103,10 @@ class RideService : Service() {
         goForeground(ui.value)
         when (intent?.action) {
             ACTION_ARM, null -> arm()
-            ACTION_START_RIDE -> controller.startRide()
+            ACTION_START_RIDE -> {
+                PocService.log("Start ride tapped (link up: ${link.isUp})")
+                controller.startRide()
+            }
             ACTION_HANG_UP -> controller.hangUp()
             ACTION_PAIR -> {
                 linkError.value = null
@@ -163,11 +173,16 @@ class RideService : Service() {
     /** Carries out what the ride decides, on the controller's thread. */
     private inner class Ports : RidePorts {
         private val listener = object : TelecomListener {
-            override fun onAnswer() = controller.callEvent(Event.LocalAnswer)
-            override fun onReject() = controller.callEvent(Event.LocalReject)
-            override fun onHangUp() = controller.callEvent(Event.LocalHangUp)
-            override fun onHold() = controller.callEvent(Event.LocalHold)
-            override fun onUnhold() = controller.callEvent(Event.LocalUnhold)
+            override fun onAnswer() = call("answered", Event.LocalAnswer)
+            override fun onReject() = call("rejected", Event.LocalReject)
+            override fun onHangUp() = call("hung up", Event.LocalHangUp)
+            override fun onHold() = call("on hold", Event.LocalHold)
+            override fun onUnhold() = call("off hold", Event.LocalUnhold)
+
+            private fun call(what: String, e: Event) {
+                PocService.log("Phone call system: $what")
+                controller.callEvent(e)
+            }
             override fun onAudioRoute(route: String) {
                 PocService.log("Ride audio route: $route")
                 PocService.audioRoute.value = route
@@ -177,7 +192,13 @@ class RideService : Service() {
         override fun showIncoming(partnerName: String) {
             // A call left over from the last ride would take this ride's place: end it first.
             if (RideConnectionService.current != null) telecom.disconnect(DisconnectCause.LOCAL)
-            telecom.showIncomingRide(partnerName, listener)
+            PocService.log("Ringing helmet for ride with $partnerName (can ring: ${runCatching { telecom.canRing() }.getOrNull()})")
+            try {
+                telecom.showIncomingRide(partnerName, listener)
+            } catch (e: Exception) {
+                PocService.log("Couldn't ring: $e")
+                controller.callEvent(Event.LocalReject)
+            }
         }
 
         override fun setActive() = telecom.setActive()

@@ -20,6 +20,7 @@ class RideConnectionService : ConnectionService() {
 
     override fun onCreateIncomingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) {
         // Usually because a real call is in progress: the ride ring is dropped.
+        com.ridetalk.debug.PocService.log("Android refused the ride call (onCreateIncomingConnectionFailed)")
         pending?.listener?.onReject()
         pending = null
     }
