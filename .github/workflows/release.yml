@@ -1,0 +1,75 @@
+# Publishes an update when a push to main changes the version in app/build.gradle.kts (tools/release.py does that).
+# If that version has no Release yet: builds a signed release APK + version.json, tags the commit vX.Y.Z and makes a
+# GitHub Release. The app reads:  https://github.com/muffifr/ridetalk/releases/latest/download/version.json
+# Needs four repo secrets (Settings > Secrets and variables > Actions):
+#   RIDETALK_KEYSTORE_B64, RIDETALK_STORE_PASSWORD, RIDETALK_KEY_ALIAS, RIDETALK_KEY_PASSWORD
+name: Publish update
+on:
+  push:
+    branches: [main]
+    paths: ["app/build.gradle.kts"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version
+        id: v
+        run: |
+          VER=$(sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          CODE=$(sed -n 's/^ *versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"; echo "code=$CODE" >> "$GITHUB_OUTPUT"; echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VER" >/dev/null 2>&1; then echo "v$VER is already released: nothing to do."; echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+          git log -1 --format=%b | sed -e '/^Co-Authored-By:/d' -e '/^Claude-Session:/d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > notes.txt
+          [ -s notes.txt ] || echo "Version $VER" > notes.txt
+
+      - uses: actions/setup-java@v4
+        if: steps.v.outputs.skip != '1'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.v.outputs.skip != '1'
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Signing key
+        if: steps.v.outputs.skip != '1'
+        env:
+          KEYSTORE_B64: ${{ secrets.RIDETALK_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::The RIDETALK_KEYSTORE_B64 secret is missing, so the APK can't be signed."; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ridetalk.jks"
+          echo "RIDETALK_KEYSTORE=$RUNNER_TEMP/ridetalk.jks" >> "$GITHUB_ENV"
+
+      - name: Test and build the release APK
+        if: steps.v.outputs.skip != '1'
+        env:
+          RIDETALK_STORE_PASSWORD: ${{ secrets.RIDETALK_STORE_PASSWORD }}
+          RIDETALK_KEY_ALIAS: ${{ secrets.RIDETALK_KEY_ALIAS }}
+          RIDETALK_KEY_PASSWORD: ${{ secrets.RIDETALK_KEY_PASSWORD }}
+        run: |
+          gradle testDebugUnitTest assembleRelease --console=plain
+          cp app/build/outputs/apk/release/app-release.apk RideTalk.apk
+
+      - name: Build version.json
+        if: steps.v.outputs.skip != '1'
+        run: |
+          python3 tools/make_version_json.py RideTalk.apk "${{ steps.v.outputs.ver }}" "${{ steps.v.outputs.code }}" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${{ steps.v.outputs.tag }}/RideTalk.apk" \
+            "$(cat notes.txt)"
+          cat version.json
+
+      - name: Create the release
+        if: steps.v.outputs.skip != '1'
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" RideTalk.apk version.json --target "$GITHUB_SHA" \
+            --title "RideTalk ${{ steps.v.outputs.ver }}" --notes-file notes.txt --latest

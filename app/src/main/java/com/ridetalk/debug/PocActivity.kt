@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ridetalk.update.UpdateCard
 
 /** Helmet test screen: ring this phone's helmet and see what the call system reports. */
 class PocActivity : ComponentActivity() {
@@ -48,6 +49,7 @@ class PocActivity : ComponentActivity() {
                 Button(onClick = { PocService.send(this@PocActivity, PocService.ACTION_RING) }) { Text("Ring me in 5 s") }
                 Button(onClick = { PocService.send(this@PocActivity, PocService.ACTION_HANG_UP) }) { Text("Hang up") }
             }
+            UpdateCard(Modifier.padding(bottom = 12.dp))
             LazyColumn { items(lines) { Text(it, style = MaterialTheme.typography.bodySmall) } }
         }
     }

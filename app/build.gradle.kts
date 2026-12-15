@@ -12,11 +12,31 @@ android {
         applicationId = "com.ridetalk"
         minSdk = 26
         targetSdk = 35
+        // tools/release.py sets these two; a release goes out when they change on main
         versionCode = 1
-        versionName = "0.1"
+        versionName = "0.1.0"
+        buildConfigField("String", "UPDATE_URL", "\"https://github.com/muffifr/ridetalk/releases/latest/download/version.json\"")
     }
 
-    buildFeatures { compose = true }
+    // Updates only install over a copy signed with the same key, so releases are signed with one fixed key.
+    // CI writes it from the repo's secrets (RIDETALK_KEYSTORE_B64 etc.); it is never committed.
+    val keystore = System.getenv("RIDETALK_KEYSTORE")?.let { file(it) }
+    signingConfigs {
+        if (keystore != null && keystore.exists()) create("release") {
+            storeFile = keystore
+            storePassword = System.getenv("RIDETALK_STORE_PASSWORD")
+            keyAlias = System.getenv("RIDETALK_KEY_ALIAS")
+            keyPassword = System.getenv("RIDETALK_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release { signingConfig = signingConfigs.findByName("release") }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -39,4 +59,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.json)
 }
