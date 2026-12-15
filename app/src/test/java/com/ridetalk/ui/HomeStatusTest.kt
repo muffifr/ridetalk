@@ -73,6 +73,21 @@ class HomeStatusTest {
     }
 
     @Test
+    fun ringing_mentionsAutoAnswerCountdown() {
+        assertTrue(headline(CallPhase.Ringing, callHelmet, emptyList(), autoAnswerIn = 7).detail.contains("by itself in 7 s"))
+        assertEquals("Answer with the helmet button.", headline(CallPhase.Ringing, callHelmet, emptyList()).detail)
+    }
+
+    @Test
+    fun secondsUntil_roundsUpAndStopsAtZero() {
+        assertNull(secondsUntil(null, 0))
+        assertEquals(10, secondsUntil(10_000, 0))
+        assertEquals(10, secondsUntil(10_000, 1))
+        assertEquals(1, secondsUntil(10_000, 9_500))
+        assertEquals(0, secondsUntil(10_000, 12_000))
+    }
+
+    @Test
     fun routeName_flagsPhoneRoutes() {
         assertTrue(routeName("EARPIECE").contains("not the helmet"))
         assertEquals("the helmet", routeName("BLUETOOTH"))

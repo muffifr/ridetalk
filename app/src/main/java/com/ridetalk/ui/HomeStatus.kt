@@ -28,9 +28,20 @@ fun findHelmet(outs: List<AudioOut>): Helmet? {
 data class Headline(val title: String, val detail: String, val kind: StatusKind)
 
 /** The one-glance status at the top of the home screen. */
-fun headline(phase: CallPhase, helmet: Helmet?, missing: List<Missing>, route: String? = null): Headline = when (phase) {
+fun headline(
+    phase: CallPhase,
+    helmet: Helmet?,
+    missing: List<Missing>,
+    route: String? = null,
+    autoAnswerIn: Int? = null,
+): Headline = when (phase) {
     CallPhase.RingingSoon -> Headline("Ringing in 5 seconds", "Lock the screen now, then answer with the helmet button.", StatusKind.Busy)
-    CallPhase.Ringing -> Headline("Ringing your helmet", "Answer with the helmet button.", StatusKind.Busy)
+    CallPhase.Ringing -> Headline(
+        "Ringing your helmet",
+        if (autoAnswerIn != null) "Answer with the helmet button, or it answers by itself in $autoAnswerIn s."
+        else "Answer with the helmet button.",
+        StatusKind.Busy,
+    )
     CallPhase.Talking -> Headline(
         "Call is live",
         if (route != null) "Sound is going to: ${routeName(route)}." else "Speak and you'll hear yourself a second later.",
@@ -51,6 +62,9 @@ fun headline(phase: CallPhase, helmet: Helmet?, missing: List<Missing>, route: S
         else -> Headline("${helmet.name} is connected", "Everything is ready for a ride.", StatusKind.Ready)
     }
 }
+
+/** Whole seconds until [at] (epoch ms), rounded up and never below 0; null when there's no deadline. */
+fun secondsUntil(at: Long?, now: Long): Int? = at?.let { ((it - now + 999) / 1000).coerceAtLeast(0).toInt() }
 
 /** Telecom's route names ("BLUETOOTH", "EARPIECE"...) in plain words. */
 fun routeName(route: String): String = when (route.uppercase().trim()) {

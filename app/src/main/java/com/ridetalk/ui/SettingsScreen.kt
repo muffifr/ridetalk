@@ -43,8 +43,23 @@ fun SettingsScreen(
 ) {
     val c = LocalContext.current
     var keepOn by remember { mutableStateOf(prefs.keepScreenOn) }
+    var autoAnswer by remember { mutableStateOf(prefs.autoAnswer) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Section("During a call") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Answer automatically", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "If nobody presses the helmet button, the call answers by itself after $AUTO_ANSWER_SECONDS seconds.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = autoAnswer, onCheckedChange = {
+                    autoAnswer = it
+                    prefs.autoAnswer = it
+                })
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Keep the screen on", style = MaterialTheme.typography.bodyLarge)

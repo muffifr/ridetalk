@@ -26,6 +26,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,6 +46,7 @@ import com.ridetalk.ui.LogScreen
 import com.ridetalk.ui.PhoneState
 import com.ridetalk.ui.RideTalkTheme
 import com.ridetalk.ui.SettingsScreen
+import com.ridetalk.ui.secondsUntil
 import kotlinx.coroutines.delay
 
 private enum class Screen(val title: String) { Home("RideTalk"), Settings("Settings"), Log("Test log") }
@@ -89,6 +92,14 @@ class MainActivity : ComponentActivity() {
         val phase by PocService.phase.collectAsStateWithLifecycle()
         val route by PocService.audioRoute.collectAsStateWithLifecycle()
         val lines by PocService.lines.collectAsStateWithLifecycle()
+        val autoAnswerAt by PocService.autoAnswerAt.collectAsStateWithLifecycle()
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(autoAnswerAt) {
+            while (autoAnswerAt != null) {
+                now = System.currentTimeMillis()
+                delay(250)
+            }
+        }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
 
         // Helmet, radios and permissions can change at any moment (headset switched off, Bluetooth toggled...).
@@ -137,6 +148,7 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     phase = phase,
                     route = route,
+                    autoAnswerIn = secondsUntil(autoAnswerAt, now),
                     permsDeniedBefore = permsDeniedBefore,
                     onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
                     onRing = { PocService.send(this, PocService.ACTION_RING) },
