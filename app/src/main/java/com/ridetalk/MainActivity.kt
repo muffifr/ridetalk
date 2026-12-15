@@ -36,6 +36,7 @@ import com.ridetalk.ui.rideActive
 import com.ridetalk.ui.AppFrame
 import com.ridetalk.ui.AppPrefs
 import com.ridetalk.ui.CallPhase
+import com.ridetalk.ui.HelmetCheckScreen
 import com.ridetalk.ui.HomeScreen
 import com.ridetalk.ui.LogScreen
 import com.ridetalk.ui.PhoneState
@@ -44,7 +45,7 @@ import com.ridetalk.ui.SettingsScreen
 import com.ridetalk.ui.secondsUntil
 import kotlinx.coroutines.delay
 
-private enum class Screen(val title: String) { Home("RideTalk"), Settings("Settings"), Log("Test log"), Pair("Pair with partner") }
+private enum class Screen(val title: String) { Home("RideTalk"), Settings("Settings"), Log("Test log"), Pair("Pair with partner"), HelmetCheck("Helmet check") }
 
 class MainActivity : ComponentActivity() {
 
@@ -120,16 +121,17 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(permsGranted, partner) {
             if (permsGranted && partner != null) RideService.send(this@MainActivity, RideService.ACTION_ARM)
         }
-        // A ride takes over the screen whatever page was open.
-        LaunchedEffect(riding) { if (riding) screen = Screen.Home }
-        BackHandler(enabled = screen != Screen.Home) {
+        // A ride or test call takes over the screen whatever page was open.
+        LaunchedEffect(busy) { if (busy) screen = Screen.Home }
+        fun back() {
             screen = if (screen == Screen.Log) Screen.Settings else Screen.Home
         }
+        BackHandler(enabled = screen != Screen.Home) { back() }
 
         AppFrame(
             title = screen.title,
             isHome = screen == Screen.Home,
-            onBack = { screen = if (screen == Screen.Log) Screen.Settings else Screen.Home },
+            onBack = { back() },
             onOpenSettings = { screen = Screen.Settings },
         ) { inner ->
             val state = phoneState ?: return@AppFrame
@@ -144,12 +146,12 @@ class MainActivity : ComponentActivity() {
                     autoAnswerIn = secondsUntil(autoAnswerAt, now),
                     permsDeniedBefore = permsDeniedBefore,
                     onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
-                    onRing = { PocService.send(this, PocService.ACTION_RING) },
                     onHangUp = { PocService.send(this, PocService.ACTION_HANG_UP) },
                     onPair = { screen = Screen.Pair },
                     onStartRide = { RideService.send(this, RideService.ACTION_START_RIDE) },
                     onHangUpRide = { RideService.send(this, RideService.ACTION_HANG_UP) },
                     onOpenSettings = { screen = Screen.Settings },
+                    onOpenHelmetCheck = { screen = Screen.HelmetCheck },
                     modifier = body.verticalScroll(rememberScrollState()),
                 )
                 Screen.Settings -> SettingsScreen(
@@ -166,6 +168,7 @@ class MainActivity : ComponentActivity() {
                         refresh()
                     },
                     onOpenLog = { screen = Screen.Log },
+                    onOpenHelmetCheck = { screen = Screen.HelmetCheck },
                     modifier = body.verticalScroll(rememberScrollState()),
                 )
                 Screen.Pair -> {
@@ -190,6 +193,12 @@ class MainActivity : ComponentActivity() {
                         modifier = body.verticalScroll(rememberScrollState()),
                     )
                 }
+                Screen.HelmetCheck -> HelmetCheckScreen(
+                    canTest = state.permsGranted,
+                    callIdle = !busy,
+                    onRing = { PocService.send(this, PocService.ACTION_RING) },
+                    modifier = body.verticalScroll(rememberScrollState()),
+                )
                 Screen.Log -> LogScreen(lines, onClear = { PocService.lines.value = emptyList() }, modifier = body)
             }
         }

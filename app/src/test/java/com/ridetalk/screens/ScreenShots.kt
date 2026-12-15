@@ -17,6 +17,7 @@ import com.ridetalk.ui.AppFrame
 import com.ridetalk.ui.AppPrefs
 import com.ridetalk.ui.CallPhase
 import com.ridetalk.ui.Helmet
+import com.ridetalk.ui.HelmetCheckScreen
 import com.ridetalk.ui.HomeScreen
 import com.ridetalk.ui.PairScreen
 import com.ridetalk.ui.PhoneState
@@ -50,8 +51,8 @@ class ScreenShots {
             HomeScreen(
                 state = state, phase = phase, route = null, ride = ride, partner = partner,
                 autoAnswerIn = if (phase == CallPhase.Ringing) 7 else null, permsDeniedBefore = false,
-                onAskPermissions = {}, onRing = {}, onHangUp = {}, onPair = {}, onStartRide = {},
-                onHangUpRide = {}, onOpenSettings = {},
+                onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
+                onHangUpRide = {}, onOpenSettings = {}, onOpenHelmetCheck = {},
                 modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
             )
         }
@@ -85,11 +86,43 @@ class ScreenShots {
         AppFrame("Settings", isHome = false, onBack = {}, onOpenSettings = {}) { inner ->
             SettingsScreen(
                 prefs = AppPrefs(ApplicationProvider.getApplicationContext()), state = ready, partner = "Sara", riding = false,
-                onKeepScreenOnChanged = {}, onNameChanged = {}, onPair = {}, onForgetPartner = {}, onOpenLog = {},
+                onKeepScreenOnChanged = {}, onNameChanged = {}, onPair = {}, onForgetPartner = {}, onOpenLog = {}, onOpenHelmetCheck = {},
                 modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
             )
         }
     }
+
+    @Test
+    fun helmet_check() = shot("helmet_check") {
+        AppFrame("Helmet check", isHome = false, onBack = {}, onOpenSettings = {}) { inner ->
+            HelmetCheckScreen(
+                canTest = true, callIdle = true, onRing = {},
+                modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1600dp-xhdpi-night")
+    fun settings_dark() = shot("settings_dark") {
+        AppFrame("Settings", isHome = false, onBack = {}, onOpenSettings = {}) { inner ->
+            SettingsScreen(
+                prefs = AppPrefs(ApplicationProvider.getApplicationContext()), state = ready.copy(batteryUnrestricted = false),
+                partner = "Sara", riding = false,
+                onKeepScreenOnChanged = {}, onNameChanged = {}, onPair = {}, onForgetPartner = {}, onOpenLog = {}, onOpenHelmetCheck = {},
+                modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h1600dp-xhdpi")
+    fun home_halfSetUp_small() = shot("home_halfSetUp_small") {
+        Home(ready.copy(wifiOn = false, helmet = Helmet("Sena 50S", false)), RideUiState(State.Idle, false, null), partner = "Sara")
+    }
+
+    @Test
+    fun home_lookingForPartner() = shot("home_lookingForPartner") { Home(ready, RideUiState(State.Idle, false, null)) }
 
     @Test
     fun pair_found() = shot("pair_found") {

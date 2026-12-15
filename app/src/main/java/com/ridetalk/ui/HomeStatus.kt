@@ -74,3 +74,41 @@ fun routeName(route: String): String = when (route.uppercase().trim()) {
     "WIRED_HEADSET" -> "a wired headset"
     else -> route.lowercase()
 }
+
+/** Things to sort on this phone before riding, in the order the home screen lists them. */
+enum class Setup { Bluetooth, Helmet, Permissions, Wifi, Location, Battery }
+
+/** Only what still needs doing: the home screen hides what's already fine. */
+fun setupLeft(s: PhoneState): List<Setup> = buildList {
+    if (!s.bluetoothOn) add(Setup.Bluetooth)
+    if (s.helmet?.callAudio != true) add(Setup.Helmet)
+    if (!s.permsGranted) add(Setup.Permissions)
+    if (!s.wifiOn) add(Setup.Wifi)
+    if (!s.locationOn) add(Setup.Location)
+    if (!s.batteryUnrestricted) add(Setup.Battery)
+}
+
+/**
+ * The status card between rides, with the partner in view: "ready to ride" only when the helmet,
+ * the phone and the link to the partner are all good.
+ */
+fun homeHeadline(
+    phase: CallPhase,
+    state: PhoneState,
+    partner: String?,
+    linkUp: Boolean,
+    route: String? = null,
+    autoAnswerIn: Int? = null,
+): Headline {
+    val helmet = state.helmet
+    val phoneReady = phase == CallPhase.Idle && state.missing.isEmpty() && helmet?.callAudio == true
+    return when {
+        phoneReady && partner != null && linkUp ->
+            Headline("Ready to ride with $partner", "${helmet!!.name} is connected and the phones are linked.", StatusKind.Ready)
+        phoneReady && partner != null ->
+            Headline("Looking for $partner's phone", "Open RideTalk on it and keep it close. It links by itself.", StatusKind.Busy)
+        phoneReady ->
+            Headline("${helmet!!.name} is connected", "Pair with your partner's phone to start riding.", StatusKind.Ready)
+        else -> headline(phase, helmet, state.missing, route, autoAnswerIn)
+    }
+}
