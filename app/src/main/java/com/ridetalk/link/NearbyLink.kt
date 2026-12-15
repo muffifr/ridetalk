@@ -44,6 +44,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     var onLinkDown: () -> Unit = {}
     /** Diagnostics for the log screen. */
     var onLog: (String) -> Unit = {}
+    /** Nearby refused to search or announce: a short reason for the screen. */
+    var onError: (String) -> Unit = {}
 
     private var myName = "Rider"
     private var partner: Partner? = null
@@ -67,9 +69,9 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         onFound(emptyList())
         val info = EndpointInfo.format(myDeviceId, name)
         client.startAdvertising(info, PAIR_SERVICE, refuseAll, advertising())
-            .addOnFailureListener { onLog("Pairing: can't announce this phone ($it)") }
+            .addOnFailureListener { fail("Pairing: can't announce this phone", it) }
         client.startDiscovery(PAIR_SERVICE, pairDiscovery, discovery())
-            .addOnFailureListener { onLog("Pairing: can't search ($it)") }
+            .addOnFailureListener { fail("Pairing: can't search", it) }
         onLog("Pairing: searching")
     }
 
@@ -81,9 +83,9 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             pairing?.invoke(pairFound.values.distinctBy { it.deviceId })
         }
 
-        override fun onEndpointLost(endpointId: String) {
-            if (pairFound.remove(endpointId) != null) pairing?.invoke(pairFound.values.distinctBy { it.deviceId })
-        }
+        // A phone that drops out is kept on the list: once its rider taps Confirm it stops announcing
+        // itself, and the other rider must still be able to confirm it.
+        override fun onEndpointLost(endpointId: String) {}
     }
 
     /** Pairing never connects, so any request is refused. */
@@ -120,9 +122,9 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         searching = true
         val info = EndpointInfo.format(myDeviceId, myName)
         client.startAdvertising(info, RIDE_SERVICE, lifecycle, advertising())
-            .addOnFailureListener { onLog("Can't announce this phone ($it)") }
+            .addOnFailureListener { fail("Can't announce this phone", it) }
         client.startDiscovery(RIDE_SERVICE, rideDiscovery, discovery())
-            .addOnFailureListener { onLog("Can't search for partner ($it)") }
+            .addOnFailureListener { fail("Can't search for partner", it) }
     }
 
     private fun stopSearching() {
@@ -224,6 +226,21 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         }
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {}
+    }
+
+    private fun fail(what: String, e: Exception) {
+        val code = (e as? com.google.android.gms.common.api.ApiException)?.statusCode
+        // Already searching / announcing is fine: it's the state we want.
+        if (code == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING || code == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING) return
+        val name = code?.let { ConnectionsStatusCodes.getStatusCodeString(it) } ?: e.javaClass.simpleName
+        onLog("$what: $name (${e.message})")
+        onError(explain(code, name))
+    }
+
+    private fun explain(@Suppress("UNUSED_PARAMETER") code: Int?, name: String): String = when {
+        name.contains("PERMISSION", ignoreCase = true) ->
+            "Android blocked the search: a permission is missing ($name). Open App permissions and allow Nearby devices, Location and Phone."
+        else -> "Can't search for the other phone ($name). Check Bluetooth, Wi-Fi and Location are on and Google Play services is up to date."
     }
 
     /** Ends pairing or the armed link. */
