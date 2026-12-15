@@ -1,4 +1,4 @@
-﻿package com.ridetalk.debug
+package com.ridetalk.debug
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -21,6 +21,7 @@ import androidx.core.app.ServiceCompat
 import com.ridetalk.audio.AutoGain
 import com.ridetalk.telecom.TelecomGateway
 import com.ridetalk.telecom.TelecomListener
+import com.ridetalk.ui.CallPhase
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -49,7 +50,8 @@ class PocService : Service() {
         goForeground() // every startForegroundService call must be followed by this
         when (intent?.action) {
             ACTION_RING -> {
-                log("Ringing in 5 s â€” lock the screen now")
+                log("Ringing in 5 s - lock the screen now")
+                phase.value = CallPhase.RingingSoon
                 main.postDelayed(::ring, 5_000)
             }
             ACTION_HANG_UP -> {
@@ -62,17 +64,19 @@ class PocService : Service() {
 
     private fun ring() {
         log("Can ring now: ${telecom.canRing()}")
+        phase.value = CallPhase.Ringing
         telecom.showIncomingRide("Helmet test", object : TelecomListener {
             override fun onAnswer() {
                 log("ANSWERED (onAnswer)")
+                phase.value = CallPhase.Talking
                 telecom.setActive()
                 startLoopback()
             }
             override fun onReject() { log("REJECTED (onReject)"); finish() }
             override fun onHangUp() { log("HUNG UP (onDisconnect)"); finish() }
-            override fun onHold() { log("HOLD") }
-            override fun onUnhold() { log("UNHOLD") }
-            override fun onAudioRoute(route: String) { log("Audio route: $route") }
+            override fun onHold() { log("HOLD"); phase.value = CallPhase.OnHold }
+            override fun onUnhold() { log("UNHOLD"); phase.value = CallPhase.Talking }
+            override fun onAudioRoute(route: String) { log("Audio route: $route"); audioRoute.value = route }
         })
     }
 
@@ -107,7 +111,7 @@ class PocService : Service() {
             try {
                 rec.startRecording()
                 track.play()
-                log("Loopback on â€” speak, you should hear yourself 1 s later")
+                log("Loopback on - speak, you should hear yourself 1 s later")
                 while (looping) {
                     val f = ByteArray(frameBytes)
                     if (rec.read(f, 0, frameBytes) <= 0) continue
@@ -131,6 +135,8 @@ class PocService : Service() {
         telecom.disconnect(DisconnectCause.LOCAL)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
+        phase.value = CallPhase.Idle
+        audioRoute.value = null
         log("Test finished")
     }
 
@@ -154,6 +160,10 @@ class PocService : Service() {
         private const val CHANNEL = "poc"
 
         val lines = MutableStateFlow<List<String>>(emptyList())
+        /** Where the helmet call is, for the home screen. */
+        val phase = MutableStateFlow(CallPhase.Idle)
+        /** Telecom's latest audio route name while a call is up (e.g. "BLUETOOTH"). */
+        val audioRoute = MutableStateFlow<String?>(null)
         private val time = SimpleDateFormat("HH:mm:ss", Locale.US)
 
         fun log(line: String) {
