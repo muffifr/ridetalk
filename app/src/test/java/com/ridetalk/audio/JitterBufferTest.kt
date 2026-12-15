@@ -83,4 +83,88 @@ class JitterBufferTest {
         jb.push(3, frame(3))
         assertArrayEquals(frame(2), jb.pop())
     }
+
+    // ---- adaptive cushion (latency) ----
+
+    private fun adaptive() = JitterBuffer(
+        targetFrames = 2, minTarget = 1, maxTarget = 6, maxFrames = 10,
+        windowPops = 10, calmWindows = 2,
+    )
+
+    @Test
+    fun fixedByDefault_targetNeverMoves() {
+        val jb = JitterBuffer(targetFrames = 3)
+        jb.push(0, frame(0)); jb.push(1, frame(1)); jb.push(2, frame(2))
+        repeat(5) { jb.pop() } // runs dry
+        assertEquals(3, jb.target)
+    }
+
+    @Test
+    fun underrun_growsCushion() {
+        val jb = adaptive()
+        var seq = 0
+        jb.push(seq++, frame(0)); jb.push(seq++, frame(1))
+        jb.pop(); jb.pop()
+        jb.pop() // dry
+        assertEquals(1, jb.underruns)
+        assertEquals(3, jb.target)
+        // it now waits for 3 frames before playing again
+        jb.push(seq++, frame(2)); jb.push(seq++, frame(3))
+        assertArrayEquals(silence, jb.pop())
+        jb.push(seq, frame(4))
+        assertArrayEquals(frame(2), jb.pop())
+    }
+
+    @Test
+    fun underrun_growthIsCapped() {
+        val jb = adaptive()
+        var seq = 0
+        repeat(20) {
+            while (jb.size < jb.target) { jb.push(seq, frame(seq)); seq++ }
+            while (jb.size > 0) jb.pop()
+            jb.pop() // dry
+        }
+        assertEquals(6, jb.target)
+    }
+
+    @Test
+    fun steadyLink_shrinksToMinimum() {
+        val jb = adaptive()
+        var seq = 0
+        jb.push(seq, frame(seq)); seq++
+        jb.push(seq, frame(seq)); seq++
+        repeat(200) {
+            jb.pop()
+            jb.push(seq, frame(seq)); seq++
+        }
+        assertEquals(0, jb.underruns)
+        assertEquals(1, jb.target)
+        assertTrue("delay should settle at about one frame, was ${jb.size}", jb.size <= 2)
+    }
+
+    @Test
+    fun fastSender_delayDoesNotBuildUp() {
+        // sender clock 10% fast: 11 frames arrive for every 10 played
+        val jb = adaptive()
+        var seq = 0
+        repeat(2) { jb.push(seq, frame(seq)); seq++ }
+        repeat(500) { i ->
+            jb.pop()
+            jb.push(seq, frame(seq)); seq++
+            if (i % 10 == 0) { jb.push(seq, frame(seq)); seq++ }
+        }
+        assertTrue("buffer must not creep up, was ${jb.size}", jb.size <= 4)
+        assertTrue(jb.dropped > 0)
+    }
+
+    @Test
+    fun catchUp_keepsSequenceContinuous() {
+        val jb = JitterBuffer(targetFrames = 2, maxFrames = 10, windowPops = 4)
+        for (s in 0 until 8) jb.push(s, frame(s))
+        // plays 0..3, then the window ends with 4 extra frames queued: one stale frame is dropped
+        for (s in 0 until 4) assertArrayEquals(frame(s), jb.pop())
+        assertEquals(1, jb.dropped)
+        assertArrayEquals(frame(5), jb.pop())
+        assertArrayEquals(frame(6), jb.pop())
+    }
 }
