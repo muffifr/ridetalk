@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.ridetalk.checks.HelmetChecks
 import com.ridetalk.checks.MicResult
 import com.ridetalk.checks.MicVerdict
+import com.ridetalk.update.UpdateBanner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
