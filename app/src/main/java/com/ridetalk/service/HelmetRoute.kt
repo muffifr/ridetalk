@@ -7,11 +7,13 @@ import android.os.Build
 
 /**
  * Sends ride audio through the helmet headset's call link (Bluetooth SCO), without a phone call.
- * Falls back to the phone's own speaker and mic when no helmet is connected for calls.
+ * With no helmet, uses wired earphones if plugged in, otherwise the phone's loudspeaker and mic
+ * (the earpiece would be too quiet away from the ear).
  */
 class HelmetRoute(context: Context, private val log: (String) -> Unit) {
     private val am = context.getSystemService(AudioManager::class.java)
     private var on = false
+    private var speaker = false
 
     fun start() {
         if (on) return
@@ -19,11 +21,10 @@ class HelmetRoute(context: Context, private val log: (String) -> Unit) {
         runCatching {
             am.mode = AudioManager.MODE_IN_COMMUNICATION
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val dev = am.availableCommunicationDevices.firstOrNull {
-                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-                }
+                val devs = am.availableCommunicationDevices
+                val dev = PREFERENCE.firstNotNullOfOrNull { t -> devs.firstOrNull { it.type == t } }
                 val ok = dev != null && am.setCommunicationDevice(dev)
-                log(if (ok) "Ride audio: helmet (${dev?.productName})" else "Ride audio: no helmet found, using the phone")
+                log(if (ok) "Ride audio: ${describe(dev!!.type)} (${dev.productName})" else "Ride audio: phone default")
             } else {
                 @Suppress("DEPRECATION")
                 if (am.isBluetoothScoAvailableOffCall) {
@@ -32,7 +33,12 @@ class HelmetRoute(context: Context, private val log: (String) -> Unit) {
                     @Suppress("DEPRECATION")
                     am.isBluetoothScoOn = true
                     log("Ride audio: helmet (Bluetooth SCO)")
-                } else log("Ride audio: no helmet found, using the phone")
+                } else if (!hasWired()) {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = true
+                    speaker = true
+                    log("Ride audio: no helmet, using the loudspeaker")
+                } else log("Ride audio: wired earphones")
             }
         }.onFailure { log("Ride audio route failed: $it") }
     }
@@ -48,8 +54,34 @@ class HelmetRoute(context: Context, private val log: (String) -> Unit) {
                 am.isBluetoothScoOn = false
                 @Suppress("DEPRECATION")
                 am.stopBluetoothSco()
+                @Suppress("DEPRECATION")
+                if (speaker) am.isSpeakerphoneOn = false
+                speaker = false
             }
             am.mode = AudioManager.MODE_NORMAL
         }
+    }
+
+    private fun hasWired() = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+    }
+
+    private fun describe(type: Int) = when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "loudspeaker, no helmet"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET -> "wired earphones"
+        else -> "helmet"
+    }
+
+    private companion object {
+        /** Helmet first, then wired earphones, then the loudspeaker. */
+        val PREFERENCE = listOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+        )
     }
 }

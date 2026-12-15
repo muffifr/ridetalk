@@ -57,6 +57,7 @@ class RideService : Service() {
     private lateinit var calls: RealCallWatcher
     private lateinit var controller: RideController
     private lateinit var route: HelmetRoute
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var audio: AudioEngine? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -94,7 +95,10 @@ class RideService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground(ui.value)
         when (intent?.action) {
-            ACTION_ARM, null -> arm()
+            ACTION_ARM, null -> {
+                main.removeCallbacksAndMessages(null) // a Connect right after Disconnect wins
+                arm()
+            }
             ACTION_START_RIDE -> {
                 PocService.log("Start ride tapped (link up: ${link.isUp})")
                 controller.startRide()
@@ -117,6 +121,7 @@ class RideService : Service() {
                 val name = intent.getStringExtra(EXTRA_NAME)
                 if (id != null && name != null) {
                     store.set(Partner(id, name))
+                    prefs.linkOn = true
                     controller.partnerChanged()
                     PocService.log("Paired with $name")
                 }
@@ -124,6 +129,15 @@ class RideService : Service() {
                 found.value = emptyList()
                 link.stop()
                 arm()
+            }
+            ACTION_DISCONNECT -> {
+                // The rider turned the link off: end any ride (telling the partner), then let go of the link.
+                PocService.log("Disconnect tapped")
+                controller.hangUp()
+                main.postDelayed({
+                    link.stop()
+                    shutDown()
+                }, 500)
             }
             ACTION_FORGET -> {
                 // The app only offers this between rides.
@@ -138,7 +152,7 @@ class RideService : Service() {
 
     private fun arm() {
         val p = store.get()
-        if (p == null) {
+        if (p == null || !prefs.linkOn) {
             if (!pairing.value && ui.value.state == State.Idle) shutDown()
             return
         }
@@ -153,6 +167,7 @@ class RideService : Service() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
         link.stop()
         calls.stop()
         audio?.stop()
@@ -257,6 +272,7 @@ class RideService : Service() {
         const val ACTION_PAIR_STOP = "com.ridetalk.ride.PAIR_STOP"
         const val ACTION_CONFIRM_PAIR = "com.ridetalk.ride.CONFIRM_PAIR"
         const val ACTION_FORGET = "com.ridetalk.ride.FORGET"
+        const val ACTION_DISCONNECT = "com.ridetalk.ride.DISCONNECT"
         private const val EXTRA_ID = "id"
         private const val EXTRA_NAME = "name"
         private const val CHANNEL = "ride_link"
