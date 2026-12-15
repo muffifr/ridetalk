@@ -1,7 +1,7 @@
 package com.ridetalk.ui
 
-/** Where the helmet call is, as the home screen shows it. */
-enum class CallPhase { Idle, RingingSoon, Ringing, Talking, OnHold }
+/** Where the helmet check's test call is, as the home screen shows it. It joins straight away, like a ride. */
+enum class CallPhase { Idle, Talking }
 
 /** Colour of the big status card. */
 enum class StatusKind { Ready, Busy, Attention }
@@ -33,21 +33,12 @@ fun headline(
     helmet: Helmet?,
     missing: List<Missing>,
     route: String? = null,
-    autoAnswerIn: Int? = null,
 ): Headline = when (phase) {
-    CallPhase.RingingSoon -> Headline("Ringing in 5 seconds", "Lock the screen now, then answer with the helmet button.", StatusKind.Busy)
-    CallPhase.Ringing -> Headline(
-        "Ringing your helmet",
-        if (autoAnswerIn != null) "Answer with the helmet button, or it answers by itself in $autoAnswerIn s."
-        else "Answer with the helmet button.",
-        StatusKind.Busy,
-    )
     CallPhase.Talking -> Headline(
         "Call is live",
         if (route != null) "Sound is going to: ${routeName(route)}." else "Speak and you'll hear yourself a second later.",
         StatusKind.Ready,
     )
-    CallPhase.OnHold -> Headline("On hold", "A phone call is using the helmet. RideTalk comes back when it ends.", StatusKind.Busy)
     CallPhase.Idle -> when {
         Missing.Bluetooth in missing ->
             Headline("Bluetooth is off", "Turn on Bluetooth so RideTalk can reach your helmet.", StatusKind.Attention)
@@ -62,9 +53,6 @@ fun headline(
         else -> Headline("${helmet.name} is connected", "Everything is ready for a ride.", StatusKind.Ready)
     }
 }
-
-/** Whole seconds until [at] (epoch ms), rounded up and never below 0; null when there's no deadline. */
-fun secondsUntil(at: Long?, now: Long): Int? = at?.let { ((it - now + 999) / 1000).coerceAtLeast(0).toInt() }
 
 /** Telecom's route names ("BLUETOOTH", "EARPIECE"...) in plain words. */
 fun routeName(route: String): String = when (route.uppercase().trim()) {
@@ -98,7 +86,6 @@ fun homeHeadline(
     partner: String?,
     linkUp: Boolean,
     route: String? = null,
-    autoAnswerIn: Int? = null,
     linkOn: Boolean = true,
 ): Headline {
     val helmet = state.helmet
@@ -119,6 +106,6 @@ fun homeHeadline(
             Headline("Looking for $partner's phone", "Open RideTalk on it and keep it close. It links by itself.", StatusKind.Busy)
         phoneReady ->
             Headline("${helmet!!.name} is connected", "Pair with your partner's phone to start riding.", StatusKind.Ready)
-        else -> headline(phase, helmet, state.missing, route, autoAnswerIn)
+        else -> headline(phase, helmet, state.missing, route)
     }
 }

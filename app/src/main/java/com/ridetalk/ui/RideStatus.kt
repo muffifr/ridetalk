@@ -47,9 +47,7 @@ fun heroPill(
     State.Ringing, State.WaitingForPartner -> Pill("Connecting", StatusKind.Busy)
     State.OnHold -> Pill("On hold", StatusKind.Busy)
     State.Idle, State.Ended -> when (phase) {
-        CallPhase.RingingSoon, CallPhase.Ringing -> Pill("Test call", StatusKind.Busy)
         CallPhase.Talking -> Pill("Test call live", StatusKind.Ready)
-        CallPhase.OnHold -> Pill("On hold", StatusKind.Busy)
         CallPhase.Idle -> when {
             headlineKind == StatusKind.Attention -> Pill("Needs you", StatusKind.Attention)
             partner == null -> Pill("Not paired", headlineKind)

@@ -220,7 +220,6 @@ fun HomeScreen(
     ride: RideUiState,
     linkOn: Boolean,
     partner: String?,
-    autoAnswerIn: Int?,
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
     onHangUp: () -> Unit,
@@ -237,7 +236,7 @@ fun HomeScreen(
     val testCall = phase != CallPhase.Idle
     val who = partner ?: ride.partnerName
     val headline = rideHeadline(ride.state, who ?: "your partner")
-        ?: homeHeadline(phase, state, partner, ride.linkUp, route, autoAnswerIn, linkOn)
+        ?: homeHeadline(phase, state, partner, ride.linkUp, route, linkOn = linkOn)
     val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp)
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -50,7 +50,7 @@ class ScreenShots {
         AppFrame("RideTalk", isHome = true, onBack = {}, onOpenSettings = {}) { inner ->
             HomeScreen(
                 state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner,
-                autoAnswerIn = if (phase == CallPhase.Ringing) 7 else null, permsDeniedBefore = false,
+                permsDeniedBefore = false,
                 onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
                 onHangUpRide = {}, onConnect = {}, onDisconnect = {}, onOpenSettings = {}, onOpenHelmetCheck = {},
                 modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
@@ -67,7 +67,7 @@ class ScreenShots {
 
     @Test fun home_reconnecting() = shot("home_reconnecting") { Home(ready, RideUiState(State.Reconnecting, false, "Sara")) }
 
-    @Test fun home_testRinging() = shot("home_testRinging") { Home(ready, phase = CallPhase.Ringing) }
+    @Test fun home_testCall() = shot("home_testCall") { Home(ready, phase = CallPhase.Talking) }
 
     @Test
     @Config(qualifiers = "+night")
@@ -113,7 +113,7 @@ class ScreenShots {
     fun helmet_check() = shot("helmet_check") {
         AppFrame("Helmet check", isHome = false, onBack = {}, onOpenSettings = {}) { inner ->
             HelmetCheckScreen(
-                canTest = true, callIdle = true, onRing = {},
+                canTest = true, callIdle = true, onStartCall = {},
                 modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
             )
         }

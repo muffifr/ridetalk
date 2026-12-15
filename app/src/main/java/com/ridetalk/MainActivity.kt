@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,7 +41,6 @@ import com.ridetalk.ui.LogScreen
 import com.ridetalk.ui.PhoneState
 import com.ridetalk.ui.RideTalkTheme
 import com.ridetalk.ui.SettingsScreen
-import com.ridetalk.ui.secondsUntil
 import kotlinx.coroutines.delay
 
 private enum class Screen(val title: String) { Home("RideTalk"), Settings("Settings"), Log("Test log"), Pair("Pair with partner"), HelmetCheck("Helmet check") }
@@ -99,14 +97,6 @@ class MainActivity : ComponentActivity() {
         val riding = rideActive(ride.state)
         val busy = riding || phase != CallPhase.Idle
         val permsGranted = phoneState?.permsGranted == true
-        val autoAnswerAt by PocService.autoAnswerAt.collectAsStateWithLifecycle()
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(autoAnswerAt) {
-            while (autoAnswerAt != null) {
-                now = System.currentTimeMillis()
-                delay(250)
-            }
-        }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
 
         // Helmet, radios and permissions can change at any moment (headset switched off, Bluetooth toggled...).
@@ -145,7 +135,6 @@ class MainActivity : ComponentActivity() {
                     route = route,
                     ride = ride,
                     partner = partner?.name,
-                    autoAnswerIn = secondsUntil(autoAnswerAt, now),
                     permsDeniedBefore = permsDeniedBefore,
                     onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
                     onHangUp = { PocService.send(this, PocService.ACTION_HANG_UP) },
@@ -210,7 +199,7 @@ class MainActivity : ComponentActivity() {
                 Screen.HelmetCheck -> HelmetCheckScreen(
                     canTest = state.permsGranted,
                     callIdle = !busy,
-                    onRing = { PocService.send(this, PocService.ACTION_RING) },
+                    onStartCall = { PocService.send(this, PocService.ACTION_START) },
                     modifier = body.verticalScroll(rememberScrollState()),
                 )
                 Screen.Log -> LogScreen(lines, onClear = { PocService.lines.value = emptyList() }, modifier = body)

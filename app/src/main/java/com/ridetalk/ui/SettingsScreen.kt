@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +47,6 @@ fun SettingsScreen(
     val c = LocalContext.current
     val warn = tone(StatusKind.Attention)
     var keepOn by remember { mutableStateOf(prefs.keepScreenOn) }
-    var autoAnswer by remember { mutableStateOf(prefs.autoAnswer) }
     var name by remember { mutableStateOf(prefs.myName) }
     var confirmForget by remember { mutableStateOf(false) }
     // The partner's phone learns the new name when the link is set up again.
@@ -120,16 +118,6 @@ fun SettingsScreen(
 
         Section("Help") {
             SettingRow("Check your helmet", "Speaker, microphone and a test call", RideIcons.Headset, onClick = onOpenHelmetCheck)
-            RowDivider()
-            SettingRow(
-                "Test call answers by itself",
-                "If you don't press the helmet button, the helmet check's test call answers after $AUTO_ANSWER_SECONDS seconds.",
-                Icons.Filled.Call,
-                checked = autoAnswer,
-            ) {
-                autoAnswer = !autoAnswer
-                prefs.autoAnswer = autoAnswer
-            }
             RowDivider()
             SettingRow("Test log", "What happened during the last test call, to share if something goes wrong", RideIcons.Description, onClick = onOpenLog)
         }

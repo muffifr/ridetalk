@@ -65,7 +65,7 @@ private fun StepTitle(n: Int, title: String, icon: androidx.compose.ui.graphics.
 fun HelmetTests(
     canTest: Boolean,
     callIdle: Boolean,
-    onRing: () -> Unit,
+    onStartCall: () -> Unit,
 ) {
     val context = LocalContext.current
     val checks = remember { HelmetChecks(context.applicationContext) }
@@ -157,12 +157,11 @@ fun HelmetTests(
         // 3. Full call
         StepTitle(3, "Helmet call", RideIcons.Headset)
         Text(
-            "RideTalk rings your helmet like a phone call in 5 seconds. Lock the screen, answer with the helmet button " +
-                "(or let it answer by itself, if that's on in Settings), and you'll hear your own voice a second later. " +
-                "Hang up with the helmet button.",
+            "A short call through your helmet, the same way a ride works: it starts straight away, with no ringing " +
+                "and nothing to answer. Speak and you'll hear your own voice a second later. Tap Hang up when you're done.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        BigActionButton("Ring my helmet", RideIcons.Headset, onClick = onRing, enabled = canTest && callIdle && !busy)
+        BigActionButton("Start test call", RideIcons.Headset, onClick = onStartCall, enabled = canTest && callIdle && !busy)
     } }
 }
 
@@ -175,14 +174,14 @@ private fun micAdvice(v: MicVerdict) = when (v) {
 
 /** Its own page: the helmet checks are occasional, so they don't crowd the home screen. */
 @Composable
-fun HelmetCheckScreen(canTest: Boolean, callIdle: Boolean, onRing: () -> Unit, modifier: Modifier = Modifier) {
+fun HelmetCheckScreen(canTest: Boolean, callIdle: Boolean, onStartCall: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             "Run these with the helmet on, in order. Each takes a few seconds.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        HelmetTests(canTest, callIdle, onRing)
+        HelmetTests(canTest, callIdle, onStartCall)
         Spacer(Modifier.height(24.dp))
     }
 }

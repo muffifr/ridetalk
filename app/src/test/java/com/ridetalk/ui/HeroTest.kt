@@ -21,7 +21,7 @@ class HeroTest {
         assertEquals("Disconnected", heroPill(State.Idle, CallPhase.Idle, StatusKind.Busy, "Sara", false, false).label)
         assertEquals("Not paired", heroPill(State.Idle, CallPhase.Idle, StatusKind.Ready, null, true, false).label)
         assertEquals("Needs you", heroPill(State.Idle, CallPhase.Idle, StatusKind.Attention, "Sara", true, true).label)
-        assertEquals("Test call", heroPill(State.Idle, CallPhase.Ringing, StatusKind.Busy, "Sara", true, true).label)
+        assertEquals("Test call live", heroPill(State.Idle, CallPhase.Talking, StatusKind.Ready, "Sara", true, true).label)
     }
 
     @Test
