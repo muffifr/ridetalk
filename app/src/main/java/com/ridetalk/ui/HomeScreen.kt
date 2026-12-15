@@ -246,7 +246,7 @@ fun RideSection(
                 modifier = Modifier.fillMaxWidth().height(64.dp),
             ) { Text("Start ride", style = MaterialTheme.typography.titleLarge) }
             Text(
-                blocker ?: "Both helmets will ring. Answer with your helmet button.",
+                blocker ?: "Both phones join the call straight away, no answering needed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

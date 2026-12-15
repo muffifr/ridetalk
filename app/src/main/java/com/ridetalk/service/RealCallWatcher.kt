@@ -10,13 +10,14 @@ import androidx.core.content.ContextCompat
 
 /**
  * Watches real (mobile network) phone calls so a ride never gets in their way:
- * a ringing real call drops a ride that is still ringing, and when the real call is over the
- * ride comes off hold (Telecom puts it on hold by itself, but doesn't take it off).
+ * a ringing real call drops a ride that is still connecting, an answered one puts the ride on hold,
+ * and when it is over the ride comes back.
  * Needs READ_PHONE_STATE on Android 12+; without it, nothing is watched.
  */
 class RealCallWatcher(
     private val context: Context,
     private val onRinging: () -> Unit,
+    private val onOffHook: () -> Unit,
     private val onIdle: () -> Unit,
 ) {
     private val tm = context.getSystemService(TelephonyManager::class.java)
@@ -41,6 +42,7 @@ class RealCallWatcher(
     private fun onState(state: Int) {
         when (state) {
             TelephonyManager.CALL_STATE_RINGING -> onRinging()
+            TelephonyManager.CALL_STATE_OFFHOOK -> onOffHook()
             TelephonyManager.CALL_STATE_IDLE -> onIdle()
         }
     }

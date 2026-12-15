@@ -31,7 +31,7 @@ class RideControllerTest {
         override fun playTone(t: Tone) { calls += "tone:$t" }
     }
 
-    private var config: RideController.Config? = RideController.Config("Sam", "Alex", autoAnswer = false)
+    private var config: RideController.Config? = RideController.Config("Sam", "Alex")
 
     private fun TestScope.controller(ports: FakePorts) =
         RideController(this, ports, { config }, newRideId = { 42L })
@@ -45,9 +45,10 @@ class RideControllerTest {
         assertTrue(p.sent.isEmpty())
 
         c.linkUp(); c.startRide(); runCurrent()
-        assertEquals(State.Ringing, c.ui.value.state)
-        assertEquals(Msg.Start(42, "Alex"), p.sent.single())
-        assertTrue("ring:Sam" in p.calls)
+        // No ringing: this phone joins at once and waits for the partner's phone to join too.
+        assertEquals(State.WaitingForPartner, c.ui.value.state)
+        assertEquals(listOf<Msg>(Msg.Start(42, "Alex"), Msg.Answered(42)), p.sent)
+        assertTrue("active" in p.calls)
     }
 
     @Test
@@ -61,12 +62,40 @@ class RideControllerTest {
     }
 
     @Test
-    fun partnerStart_ringsThisPhone() = runTest {
+    fun partnerStart_joinsThisPhoneWithoutRinging() = runTest {
         val p = FakePorts()
         val c = controller(p)
         c.linkUp(); c.remote(Msg.Start(7, "Sam")); runCurrent()
-        assertEquals(State.Ringing, c.ui.value.state)
-        assertEquals(listOf("ring:Sam"), p.calls)
+        assertEquals(State.WaitingForPartner, c.ui.value.state)
+        assertEquals(listOf<Msg>(Msg.Answered(7)), p.sent)
+        c.remote(Msg.Answered(7)); runCurrent()
+        assertEquals(State.Live, c.ui.value.state)
+        assertTrue("audio+" in p.calls)
+    }
+
+    @Test
+    fun bothPhones_endUpLive() = runTest {
+        val pa = FakePorts(); val pb = FakePorts()
+        val a = RideController(this, pa, { RideController.Config("B", "A") }, newRideId = { 42L })
+        val b = RideController(this, pb, { RideController.Config("A", "B") }, newRideId = { 99L })
+        a.linkUp(); b.linkUp(); runCurrent()
+        a.startRide(); runCurrent()
+        pa.sent.toList().forEach { b.remote(it) }; runCurrent()
+        pb.sent.toList().forEach { a.remote(it) }; runCurrent()
+        assertEquals(State.Live, a.ui.value.state)
+        assertEquals(State.Live, b.ui.value.state)
+    }
+
+    @Test
+    fun realCall_holdsThenResumes() = runTest {
+        val p = FakePorts()
+        val c = controller(p)
+        c.linkUp(); c.remote(Msg.Start(7, "Sam")); c.remote(Msg.Answered(7)); runCurrent()
+        c.realCallAnswered(); runCurrent()
+        assertEquals(State.OnHold, c.ui.value.state)
+        assertTrue("hold" in p.calls)
+        c.realCallEnded(); runCurrent()
+        assertEquals(State.Live, c.ui.value.state)
     }
 
     @Test
@@ -74,7 +103,7 @@ class RideControllerTest {
         val p = FakePorts()
         val c = controller(p)
         c.linkUp(); c.remote(Msg.Start(7, "Sam")); runCurrent()
-        c.callEvent(Event.LocalAnswer); c.remote(Msg.Answered(7)); runCurrent()
+        c.remote(Msg.Answered(7)); runCurrent()
         assertEquals(State.Live, c.ui.value.state)
         assertEquals(7L, c.liveRideId)
         assertTrue("audio+" in p.calls)
@@ -93,6 +122,7 @@ class RideControllerTest {
         val p = FakePorts()
         val c = controller(p)
         c.linkUp(); c.remote(Msg.Start(7, "Sam")); runCurrent()
+        assertEquals(State.WaitingForPartner, c.ui.value.state)
         p.sent.clear()
         c.capturedFrame(ByteArray(640))
         assertTrue(p.sent.isEmpty())
@@ -105,12 +135,14 @@ class RideControllerTest {
         c.linkUp(); c.startRide(); runCurrent()
         advanceTimeBy(RING_TIMEOUT_MS + 1)
         assertEquals(State.Idle, c.ui.value.state)
-        assertTrue("disconnect" in p.calls)
         assertTrue(Msg.Reject(42) in p.sent)
+        assertTrue("tone:NoAnswer" in p.calls)
+        advanceTimeBy(RideController.toneMillis(Tone.NoAnswer) + 1)
+        assertTrue("disconnect" in p.calls)
 
         p.sent.clear()
         c.startRide(); runCurrent()
-        assertEquals(State.Ringing, c.ui.value.state)
+        assertEquals(State.WaitingForPartner, c.ui.value.state)
     }
 
     @Test
@@ -118,7 +150,7 @@ class RideControllerTest {
         val p = FakePorts()
         val c = controller(p)
         c.linkUp(); c.remote(Msg.Start(7, "Sam")); runCurrent()
-        c.callEvent(Event.LocalAnswer); c.remote(Msg.Answered(7)); runCurrent()
+        c.remote(Msg.Answered(7)); runCurrent()
         c.remote(Msg.HangUp(7)); runCurrent()
         assertEquals(State.Idle, c.ui.value.state)
         assertEquals(null, c.liveRideId)
@@ -151,7 +183,7 @@ class RideControllerTest {
         val p = FakePorts()
         val c = controller(p)
         c.linkUp(); c.remote(Msg.Start(7, "Sam")); runCurrent()
-        c.callEvent(Event.LocalAnswer); c.remote(Msg.Answered(7)); runCurrent()
+        c.remote(Msg.Answered(7)); runCurrent()
         c.linkDown(); runCurrent()
         assertEquals(State.Reconnecting, c.ui.value.state)
         assertFalse(c.ui.value.linkUp)
@@ -159,30 +191,6 @@ class RideControllerTest {
         c.linkUp(); runCurrent()
         assertEquals(State.Live, c.ui.value.state)
         assertEquals(7L, c.liveRideId)
-    }
-
-    @Test
-    fun autoAnswer_afterTheRingPause() = runTest {
-        config = RideController.Config("Sam", "Alex", autoAnswer = true)
-        val p = FakePorts()
-        val c = RideController(this, p, { config }, newRideId = { 42L }, autoAnswerMs = 10_000)
-        c.linkUp(); c.remote(Msg.Start(7, "Sam")); runCurrent()
-        advanceTimeBy(9_000)
-        assertEquals(State.Ringing, c.ui.value.state)
-        advanceTimeBy(1_001)
-        assertEquals(State.WaitingForPartner, c.ui.value.state)
-        assertTrue(Msg.Answered(7) in p.sent)
-    }
-
-    @Test
-    fun autoAnswer_doesNotAnswerTwice() = runTest {
-        config = RideController.Config("Sam", "Alex", autoAnswer = true)
-        val p = FakePorts()
-        val c = RideController(this, p, { config }, newRideId = { 42L }, autoAnswerMs = 10_000)
-        c.linkUp(); c.remote(Msg.Start(7, "Sam")); runCurrent()
-        c.callEvent(Event.LocalAnswer); runCurrent()
-        advanceTimeBy(11_000)
-        assertEquals(1, p.sent.count { it == Msg.Answered(7) })
     }
 
     @Test
