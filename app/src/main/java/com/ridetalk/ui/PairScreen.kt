@@ -1,6 +1,8 @@
 package com.ridetalk.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,21 +10,53 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ridetalk.pairing.PairingCode
 import com.ridetalk.pairing.Partner
+
+/** Two phones side by side, with a spinner between them while they look for each other. */
+@Composable
+private fun PhonesPicture(searching: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        IconBadge(RideIcons.Smartphone, cs.primaryContainer, cs.onPrimaryContainer, size = 64.dp)
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            if (searching) CircularProgressIndicator(Modifier.size(40.dp), strokeWidth = 3.dp)
+            else Icon(RideIcons.Link, contentDescription = null, tint = cs.primary, modifier = Modifier.size(32.dp))
+        }
+        IconBadge(RideIcons.Smartphone, cs.primaryContainer, cs.onPrimaryContainer, size = 64.dp)
+    }
+}
+
+/** The four digits, each in its own box, so both riders can compare them at a glance. */
+@Composable
+private fun CodeBoxes(code: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (d in code) {
+            Box(
+                Modifier.size(width = 60.dp, height = 76.dp).clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(d.toString(), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
 
 /**
  * One-time pairing. Both riders open this screen; each phone lists the other with a 4-digit code.
@@ -38,37 +72,40 @@ fun PairScreen(
     onConfirm: (Partner) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    val cs = MaterialTheme.colorScheme
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(4.dp))
-        Text(
-            "Your partner opens RideTalk on their phone and taps Pair too. Keep the two phones close together.",
-            style = MaterialTheme.typography.bodyLarge,
-        )
         if (missing.isNotEmpty()) {
-            Text(
-                "Pairing needs Wi-Fi, Bluetooth, location and the permissions. Go back and finish the setup if nothing shows up.",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
+            StatusCard(
+                Headline(
+                    "Setup isn't finished",
+                    "Pairing needs Wi-Fi, Bluetooth, location and the permissions. Go back and finish the setup if nothing shows up.",
+                    StatusKind.Attention,
+                ),
             )
         }
-        if (error != null) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        if (error != null) StatusCard(Headline("Couldn't pair", error, StatusKind.Attention))
 
         if (found.isEmpty()) {
-            Section(null) {
-                Row(
-                    SectionPadding.padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp)
-                    Column {
-                        Text("Looking for your partner's phone…", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "It shows up here once they're on this screen too.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    PhonesPicture(searching = true)
+                    StatusPill("Searching", StatusKind.Busy)
+                    Text("Looking for your partner's phone", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                    Text(
+                        "Your partner opens RideTalk and taps Pair too. Keep the two phones close together.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
@@ -76,38 +113,34 @@ fun PairScreen(
             Card(
                 Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
+                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
             ) {
                 Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text("Found ${p.name}", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        PairingCode.of(myId, p.deviceId),
-                        style = MaterialTheme.typography.displayLarge,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 8.sp,
-                    )
+                    Avatar(p.name, 72.dp, ring = LocalStatusColors.current.readyStrong)
+                    StatusPill("Found ${p.name}", StatusKind.Ready)
+                    CodeBoxes(PairingCode.of(myId, p.deviceId))
                     Text(
                         "Does ${p.name}'s screen show the same code? Then both of you tap Confirm.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = cs.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
-                    Button(onClick = { onConfirm(p) }, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().height(56.dp)) {
-                        Text("Confirm", style = MaterialTheme.typography.titleMedium)
-                    }
+                    BigActionButton("Confirm", null, onClick = { onConfirm(p) })
                 }
             }
         }
-        Text(
-            "This phone shows up as \"$myName\". You can change the name in Settings.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(cs.primary))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "This phone shows up as \"$myName\". You can change the name in Settings.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
+            )
+        }
     }
 }

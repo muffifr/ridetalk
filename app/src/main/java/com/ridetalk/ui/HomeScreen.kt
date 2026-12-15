@@ -1,89 +1,149 @@
 package com.ridetalk.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ridetalk.R
 import com.ridetalk.service.RideUiState
 import com.ridetalk.update.UpdateBanner
 
 /**
  * What's left to set up on this phone. Only problems are listed, each a full-width row you tap to fix;
- * when nothing is left it shrinks to a single "all set" line.
+ * when nothing is left the list is gone (the glance tiles already say "Ready").
  */
 @Composable
 fun SetupList(s: PhoneState, permsDeniedBefore: Boolean, onAskPermissions: () -> Unit) {
     val c = LocalContext.current
     val left = setupLeft(s)
-    val tick = LocalStatusColors.current.tick
-    if (left.isEmpty()) {
-        Section(null) {
-            SettingRow(
-                "Phone and helmet are set up",
-                "Bluetooth, helmet, permissions, Wi-Fi, location and battery are all good.",
-                icon = Icons.Filled.CheckCircle,
-                iconTint = tick,
-            )
-        }
-        return
-    }
-    val warn = MaterialTheme.colorScheme.error
+    if (left.isEmpty()) return
+    val t = tone(StatusKind.Attention)
+    @Composable
+    fun Fix(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) =
+        SettingRow(title, detail, icon, iconTint = t.strong, iconContainer = t.container, onClick = onClick)
+
     Section(if (left.size == 1) "1 thing to set up" else "${left.size} things to set up") {
-        for (item in left) when (item) {
-            Setup.Bluetooth -> SettingRow(
-                "Turn on Bluetooth", "Your helmet needs it.", Icons.Filled.Warning, warn,
-            ) { PhoneSettings.bluetooth(c) }
-            Setup.Helmet -> SettingRow(
-                if (s.helmet == null) "Connect your helmet" else "Allow calls on ${s.helmet.name}",
-                if (s.helmet == null) "Turn the headset on. If it's new, pair it in Bluetooth settings first."
-                else "It's connected for music only. Turn on Calls for it in Bluetooth settings.",
-                Icons.Filled.Warning, warn,
-            ) { PhoneSettings.bluetooth(c) }
-            Setup.Permissions -> SettingRow(
-                "Allow permissions",
-                "Microphone, nearby devices, phone and notifications." + if (permsDeniedBefore) " Opens app settings." else "",
-                Icons.Filled.Warning, warn,
-            ) { if (permsDeniedBefore) PhoneSettings.appDetails(c) else onAskPermissions() }
-            Setup.Wifi -> SettingRow(
-                "Turn on Wi-Fi", "It links the two phones. No network or internet is needed.", Icons.Filled.Warning, warn,
-            ) { PhoneSettings.wifi(c) }
-            Setup.Location -> SettingRow(
-                "Turn on Location", "Android needs it to find the other phone nearby.", Icons.Filled.Warning, warn,
-            ) { PhoneSettings.location(c) }
-            Setup.Battery -> SettingRow(
-                "Let RideTalk run in your pocket", "Without this, Android may stop it when the screen is off.", Icons.Filled.Warning, warn,
-            ) { PhoneSettings.battery(c) }
+        left.forEachIndexed { i, item ->
+            if (i > 0) RowDivider()
+            when (item) {
+                Setup.Bluetooth -> Fix("Turn on Bluetooth", "Your helmet needs it.", RideIcons.Bluetooth) { PhoneSettings.bluetooth(c) }
+                Setup.Helmet -> Fix(
+                    if (s.helmet == null) "Connect your helmet" else "Allow calls on ${s.helmet.name}",
+                    if (s.helmet == null) "Turn the headset on. If it's new, pair it in Bluetooth settings first."
+                    else "It's connected for music only. Turn on Calls for it in Bluetooth settings.",
+                    RideIcons.Headset,
+                ) { PhoneSettings.bluetooth(c) }
+                Setup.Permissions -> Fix(
+                    "Allow permissions",
+                    "Microphone, nearby devices, phone and notifications." + if (permsDeniedBefore) " Opens app settings." else "",
+                    Icons.Filled.Lock,
+                ) { if (permsDeniedBefore) PhoneSettings.appDetails(c) else onAskPermissions() }
+                Setup.Wifi -> Fix("Turn on Wi-Fi", "It links the two phones. No network or internet is needed.", RideIcons.Wifi) {
+                    PhoneSettings.wifi(c)
+                }
+                Setup.Location -> Fix("Turn on Location", "Android needs it to find the other phone nearby.", Icons.Filled.LocationOn) {
+                    PhoneSettings.location(c)
+                }
+                Setup.Battery -> Fix("Let RideTalk run in your pocket", "Without this, Android may stop it when the screen is off.", RideIcons.Battery) {
+                    PhoneSettings.battery(c)
+                }
+            }
         }
     }
 }
 
-/** The one big button at the bottom of the hero: Hang up during a call, otherwise Start ride or Pair. */
+/** The partner's avatar, or the logo before there is a partner; during a call it sits in soft rings. */
 @Composable
-private fun MainAction(text: String, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        colors = if (danger) {
-            ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
-        } else ButtonDefaults.buttonColors(),
-        modifier = Modifier.fillMaxWidth().height(64.dp),
-    ) { Text(text, style = MaterialTheme.typography.titleLarge) }
+private fun HeroPicture(name: String?, size: Dp, ring: Color?, halo: Color?) {
+    Box(contentAlignment = Alignment.Center) {
+        if (halo != null) {
+            Box(Modifier.size(size + 64.dp).clip(CircleShape).background(halo.copy(alpha = 0.08f)))
+            Box(Modifier.size(size + 32.dp).clip(CircleShape).background(halo.copy(alpha = 0.16f)))
+        }
+        if (name != null) Avatar(name, size, ring = ring)
+        else Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(size))
+    }
+}
+
+/**
+ * The ride panel at the top of Home: who you ride with, one pill and one sentence on where things stand,
+ * and the one action. Modelled on a phone app's call screen and Zello's single talk button.
+ */
+@Composable
+private fun RideHero(
+    picture: String?,
+    pill: Pill,
+    headline: Headline,
+    live: Boolean,
+    actions: @Composable () -> Unit,
+) {
+    val t = tone(pill.kind)
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = if (live) 32.dp else 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            HeroPicture(
+                picture,
+                size = if (live) 112.dp else 88.dp,
+                ring = if (picture != null) t.strong else null,
+                halo = if (live) t.strong else null,
+            )
+            StatusPill(pill.label, pill.kind)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    headline.title,
+                    style = if (live) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    headline.detail,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            actions()
+        }
+    }
 }
 
 @Composable
@@ -94,6 +154,42 @@ private fun Hint(text: String) = Text(
     textAlign = TextAlign.Center,
     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
 )
+
+/** Helmet, partner link and phone, side by side, like a headset app's device status. */
+@Composable
+private fun GlanceRow(g: GlanceStrip) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        GlanceTile(RideIcons.Headset, g.helmet.label, g.helmet.value, g.helmet.kind, Modifier.weight(1f).fillMaxHeight())
+        GlanceTile(
+            if (g.partner.kind == null) RideIcons.LinkOff else RideIcons.Link,
+            g.partner.label, g.partner.value, g.partner.kind, Modifier.weight(1f).fillMaxHeight(),
+        )
+        GlanceTile(RideIcons.Smartphone, g.phone.label, g.phone.value, g.phone.kind, Modifier.weight(1f).fillMaxHeight())
+    }
+}
+
+/** Where the sound goes during a ride: a quiet line under Hang up. */
+@Composable
+private fun AudioLine(state: PhoneState) {
+    val helmet = state.helmet?.takeIf { it.callAudio }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 32.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            if (helmet != null) RideIcons.Headset else RideIcons.VolumeUp,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            if (helmet != null) "  Sound on ${helmet.name}" else "  Sound on the phone",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
 @Composable
 fun HomeScreen(
@@ -118,49 +214,61 @@ fun HomeScreen(
 ) {
     val riding = rideActive(ride.state)
     val testCall = phase != CallPhase.Idle
+    val who = partner ?: ride.partnerName
+    val headline = rideHeadline(ride.state, who ?: "your partner")
+        ?: homeHeadline(phase, state, partner, ride.linkUp, route, autoAnswerIn, linkOn)
+    val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp)
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(4.dp))
-        StatusCard(
-            rideHeadline(ride.state, partner ?: ride.partnerName ?: "your partner")
-                ?: homeHeadline(phase, state, partner, ride.linkUp, route, autoAnswerIn, linkOn),
-        )
-
-        // During a ride (or the helmet test call) the screen is just the status and Hang up.
-        when {
-            riding -> {
-                MainAction("Hang up", danger = true, onClick = onHangUpRide)
-                OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text("End ride and disconnect")
+        RideHero(
+            picture = if (testCall && !riding) null else who,
+            pill = pill,
+            headline = headline,
+            live = riding || testCall,
+        ) {
+            // During a ride (or the helmet test call) the screen is just the status and Hang up.
+            when {
+                riding -> {
+                    BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUpRide, danger = true)
+                    AudioLine(state)
+                    OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text("End ride and disconnect")
+                    }
                 }
-                return@Column
-            }
-            testCall -> {
-                MainAction("Hang up", danger = true, onClick = onHangUp)
-                return@Column
-            }
-            partner == null -> {
-                val ready = state.missing.isEmpty()
-                MainAction("Pair with partner", enabled = ready, onClick = onPair)
-                Hint(
-                    if (ready) "Do this once. You both tap Pair and check that you see the same code."
-                    else "Finish the setup below first, then pair with your partner's phone.",
-                )
-            }
-            !linkOn -> {
-                MainAction("Connect to $partner", onClick = onConnect)
-                Hint("RideTalk stays disconnected from $partner's phone until you tap Connect.")
-            }
-            else -> {
-                val blocker = startRideBlocker(partner, linkOn, ride.linkUp)
-                MainAction("Start ride", enabled = blocker == null, onClick = onStartRide)
-                TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text("Disconnect from $partner") }
+                testCall -> BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUp, danger = true)
+                partner == null -> {
+                    val ready = state.missing.isEmpty()
+                    BigActionButton("Pair with partner", RideIcons.Link, onClick = onPair, enabled = ready)
+                    Hint(
+                        if (ready) "Do this once. You both tap Pair and check that you see the same code."
+                        else "Finish the setup below first, then pair with your partner's phone.",
+                    )
+                }
+                !linkOn -> BigActionButton("Connect to $partner", RideIcons.Link, onClick = onConnect)
+                else -> {
+                    val blocker = startRideBlocker(partner, linkOn, ride.linkUp)
+                    BigActionButton("Start ride", RideIcons.Motorcycle, onClick = onStartRide, enabled = blocker == null)
+                    TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Disconnect from $partner")
+                    }
+                }
             }
         }
+        if (riding || testCall) return@Column
 
         UpdateBanner(onOpenSettings)
+        GlanceRow(glanceStrip(state, partner, linkOn, ride.linkUp))
         SetupList(state, permsDeniedBefore, onAskPermissions)
         Section(null) {
-            SettingRow("Check your helmet", "Speaker, microphone and a test call.", onClick = onOpenHelmetCheck)
+            SettingRow(
+                "Check your helmet",
+                "Speaker, microphone and a test call.",
+                icon = RideIcons.Headset,
+                iconTint = MaterialTheme.colorScheme.primary,
+                iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                onClick = onOpenHelmetCheck,
+            )
         }
         Spacer(Modifier.height(24.dp))
     }

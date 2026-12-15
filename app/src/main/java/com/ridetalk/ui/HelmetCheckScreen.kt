@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,19 @@ private sealed interface MicState {
     data class Failed(val message: String) : MicState
 }
 
+/** A numbered step heading: the step's icon in a badge, its number and name. */
+@Composable
+private fun StepTitle(n: Int, title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        IconBadge(icon, cs.primaryContainer, cs.onPrimaryContainer)
+        Column {
+            Text("Step $n", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
 /** Speaker check, mic check and the full helmet call test, in the order a rider should try them. */
 @Composable
 fun HelmetTests(
@@ -61,14 +75,14 @@ fun HelmetTests(
     val busy = speaker == SpeakerState.Playing || mic == MicState.Listening || mic == MicState.PlayingBack
     val enabled = canTest && callIdle && !busy
 
-    Section(null) { Column(SectionPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (!canTest) Text("Allow the permissions above to run the tests.", style = MaterialTheme.typography.bodySmall)
-        if (!callIdle) Text("Tests are paused while the helmet call is on.", style = MaterialTheme.typography.bodySmall)
+    Section(null) { Column(SectionPadding.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!canTest) Text("Allow the permissions above to run the tests.", style = MaterialTheme.typography.bodyMedium)
+        if (!callIdle) Text("Tests are paused while the helmet call is on.", style = MaterialTheme.typography.bodyMedium)
 
         // 1. Speaker
-        Text("1. Speaker", style = MaterialTheme.typography.titleSmall)
+        StepTitle(1, "Speaker", RideIcons.VolumeUp)
         when (val s = speaker) {
-            SpeakerState.Idle -> Text("Plays three chimes in the helmet.", style = MaterialTheme.typography.bodySmall)
+            SpeakerState.Idle -> Text("Plays three chimes in the helmet.", style = MaterialTheme.typography.bodyMedium)
             SpeakerState.Playing -> Text("Playing… listen in the helmet.")
             is SpeakerState.Asking -> {
                 Text(if (s.helmet) "Did you hear three chimes in the helmet?" else "No helmet call link was found, so the chimes played on the phone. Did you hear them?")
@@ -100,12 +114,12 @@ fun HelmetTests(
             }) { Text(if (speaker == SpeakerState.Idle) "Play chimes" else "Play again") }
         }
 
-        HorizontalDivider()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
         // 2. Mic
-        Text("2. Microphone", style = MaterialTheme.typography.titleSmall)
+        StepTitle(2, "Microphone", RideIcons.Mic)
         when (val m = mic) {
-            MicState.Idle -> Text("Say a sentence for 4 seconds. You'll then hear it back.", style = MaterialTheme.typography.bodySmall)
+            MicState.Idle -> Text("Say a sentence for 4 seconds. You'll then hear it back.", style = MaterialTheme.typography.bodyMedium)
             MicState.Listening -> {
                 Text("Listening… say something, like \"Testing, one, two, three\".")
                 LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth().height(12.dp))
@@ -119,7 +133,7 @@ fun HelmetTests(
                 )
                 Text(
                     if (r.usedHelmet) "Used the helmet mic." else "Used the phone's mic: no helmet call link was found.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
             is MicState.Failed -> Text(m.message, color = MaterialTheme.colorScheme.error)
@@ -137,17 +151,17 @@ fun HelmetTests(
             }
         }) { Text(if (mic == MicState.Idle) "Start mic check" else "Check again") }
 
-        HorizontalDivider()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
         // 3. Full call
-        Text("3. Helmet call", style = MaterialTheme.typography.titleSmall)
+        StepTitle(3, "Helmet call", RideIcons.Headset)
         Text(
             "RideTalk rings your helmet like a phone call in 5 seconds. Lock the screen, answer with the helmet button " +
                 "(or let it answer by itself, if that's on in Settings), and you'll hear your own voice a second later. " +
                 "Hang up with the helmet button.",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
         )
-        Button(enabled = canTest && callIdle && !busy, onClick = onRing) { Text("Ring my helmet") }
+        BigActionButton("Ring my helmet", RideIcons.Headset, onClick = onRing, enabled = canTest && callIdle && !busy)
     } }
 }
 

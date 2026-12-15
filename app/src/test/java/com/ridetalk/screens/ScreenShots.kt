@@ -71,6 +71,21 @@ class ScreenShots {
 
     @Test
     @Config(qualifiers = "+night")
+    fun home_live_dark() = shot("home_live_dark") { Home(ready, RideUiState(State.Live, true, "Sara")) }
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun pair_found_dark() = shot("pair_found_dark") {
+        AppFrame("Pair with partner", isHome = false, onBack = {}, onOpenSettings = {}) { inner ->
+            PairScreen(
+                myId = "a1", myName = "Ali's phone", found = listOf(Partner("b2", "Sara")), missing = emptyList(), error = null,
+                onConfirm = {}, modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp),
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "+night")
     fun home_ready_dark() = shot("home_ready_dark") { Home(ready) }
 
     @Test

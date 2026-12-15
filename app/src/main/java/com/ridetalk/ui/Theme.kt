@@ -1,7 +1,10 @@
 package com.ridetalk.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -9,60 +12,98 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-/** Status colours that read the same in every theme: green ready, amber working, red needs you. */
+/**
+ * Status colours that read the same in every theme: green ready, amber working, red needs you.
+ * Each has a soft container (pills, tiles) and a strong tone (dots, icons, the live ring).
+ */
 @Immutable
-data class StatusColors(val ready: Color, val onReady: Color, val busy: Color, val onBusy: Color, val attention: Color, val onAttention: Color, val tick: Color)
+data class StatusColors(
+    val ready: Color, val onReady: Color,
+    val busy: Color, val onBusy: Color,
+    val attention: Color, val onAttention: Color,
+    val tick: Color,
+    val readyStrong: Color, val busyStrong: Color, val attentionStrong: Color,
+)
 
 private val LightStatus = StatusColors(
-    ready = Color(0xFFD3F5DC), onReady = Color(0xFF0B3D1C),
-    busy = Color(0xFFFFE8B8), onBusy = Color(0xFF4A3300),
-    attention = Color(0xFFFFDAD4), onAttention = Color(0xFF5C0F05),
+    ready = Color(0xFFDDF5E3), onReady = Color(0xFF0B3D1C),
+    busy = Color(0xFFFFEFC7), onBusy = Color(0xFF4A3300),
+    attention = Color(0xFFFFE1DC), onAttention = Color(0xFF6A1205),
     tick = Color(0xFF1E8E3E),
+    readyStrong = Color(0xFF1E8E3E), busyStrong = Color(0xFFB7791F), attentionStrong = Color(0xFFC62828),
 )
 private val DarkStatus = StatusColors(
-    ready = Color(0xFF1F4D2D), onReady = Color(0xFFC9F2D4),
-    busy = Color(0xFF594100), onBusy = Color(0xFFFFE8B8),
-    attention = Color(0xFF6E1E12), onAttention = Color(0xFFFFDAD4),
-    tick = Color(0xFF81C995),
+    ready = Color(0xFF16351F), onReady = Color(0xFFB8F0C8),
+    busy = Color(0xFF3A2C08), onBusy = Color(0xFFFFE2A0),
+    attention = Color(0xFF4A1610), onAttention = Color(0xFFFFC9BF),
+    tick = Color(0xFF6FD08C),
+    readyStrong = Color(0xFF4CC46F), busyStrong = Color(0xFFF2B84B), attentionStrong = Color(0xFFFF6B5A),
 )
 
 val LocalStatusColors = staticCompositionLocalOf { LightStatus }
 
-// RideTalk's own colours, built around the logo's orange, so the app looks like the same product as its icon.
-// (Android's wallpaper-based dynamic colours turned every screen blue, which fought the orange logo.)
+// RideTalk's own colours: the logo's orange as the one accent, on calm neutral surfaces, the way
+// rider apps like Cardo Connect and Sena keep the brand colour for the actions that matter.
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFFB13E0B), onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFDBCC), onPrimaryContainer = Color(0xFF3A0B00),
-    secondary = Color(0xFF77574C), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFDBCF), onSecondaryContainer = Color(0xFF2C160D),
-    background = Color(0xFFFFF8F5), onBackground = Color(0xFF231917),
-    surface = Color(0xFFFFF8F5), onSurface = Color(0xFF231917),
-    surfaceVariant = Color(0xFFF5DED6), onSurfaceVariant = Color(0xFF53433E),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFF1EC),
-    surfaceContainer = Color(0xFFFCEAE4), surfaceContainerHigh = Color(0xFFF6E4DE),
-    surfaceContainerHighest = Color(0xFFF0DFD9),
-    outline = Color(0xFF85736D), outlineVariant = Color(0xFFD8C2BB),
+    primary = Color(0xFFC2410C), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFE4D5), onPrimaryContainer = Color(0xFF3D1300),
+    secondary = Color(0xFF5B5F66), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE6E8EC), onSecondaryContainer = Color(0xFF1B1D21),
+    tertiary = Color(0xFF1E8E3E), onTertiary = Color.White,
+    background = Color(0xFFF4F5F7), onBackground = Color(0xFF15171A),
+    surface = Color(0xFFF4F5F7), onSurface = Color(0xFF15171A),
+    surfaceVariant = Color(0xFFE4E6EA), onSurfaceVariant = Color(0xFF5A5F67),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAFAFB),
+    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFECEEF1),
+    surfaceContainerHighest = Color(0xFFE4E6EA),
+    outline = Color(0xFF8A8F98), outlineVariant = Color(0xFFDADDE2),
+    error = Color(0xFFC62828), onError = Color.White,
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFFFFB599), onPrimary = Color(0xFF5A1C00),
-    primaryContainer = Color(0xFF7F2B00), onPrimaryContainer = Color(0xFFFFDBCC),
-    secondary = Color(0xFFE7BDB0), onSecondary = Color(0xFF442A21),
-    secondaryContainer = Color(0xFF5D4036), onSecondaryContainer = Color(0xFFFFDBCF),
-    background = Color(0xFF1A110E), onBackground = Color(0xFFF1DFD9),
-    surface = Color(0xFF1A110E), onSurface = Color(0xFFF1DFD9),
-    surfaceVariant = Color(0xFF53433E), onSurfaceVariant = Color(0xFFD8C2BB),
-    surfaceContainerLowest = Color(0xFF140C09), surfaceContainerLow = Color(0xFF231915),
-    surfaceContainer = Color(0xFF271D19), surfaceContainerHigh = Color(0xFF322823),
-    surfaceContainerHighest = Color(0xFF3D322E),
-    outline = Color(0xFFA08D86), outlineVariant = Color(0xFF53433E),
+    primary = Color(0xFFFF8A4C), onPrimary = Color(0xFF2B0D00),
+    primaryContainer = Color(0xFF5C2306), onPrimaryContainer = Color(0xFFFFDCC9),
+    secondary = Color(0xFFB9BDC5), onSecondary = Color(0xFF1E2024),
+    secondaryContainer = Color(0xFF2C2F34), onSecondaryContainer = Color(0xFFE2E4E8),
+    tertiary = Color(0xFF4CC46F), onTertiary = Color(0xFF00210B),
+    background = Color(0xFF0E0F11), onBackground = Color(0xFFE9EAED),
+    surface = Color(0xFF0E0F11), onSurface = Color(0xFFE9EAED),
+    surfaceVariant = Color(0xFF2A2D32), onSurfaceVariant = Color(0xFFA9AEB7),
+    surfaceContainerLowest = Color(0xFF0A0B0C), surfaceContainerLow = Color(0xFF15161A),
+    surfaceContainer = Color(0xFF1A1C20), surfaceContainerHigh = Color(0xFF23262B),
+    surfaceContainerHighest = Color(0xFF2C2F35),
+    outline = Color(0xFF6E737C), outlineVariant = Color(0xFF33363C),
+    error = Color(0xFFFF6B5A), onError = Color(0xFF3A0700),
+)
+
+private val Base = Typography()
+
+/** Bolder, larger headings so the status reads at a glance (Android for Cars asks for big, high-contrast text). */
+private val RideType = Base.copy(
+    displaySmall = Base.displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    headlineMedium = Base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
+    headlineSmall = Base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+    titleLarge = Base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+    titleMedium = Base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+    titleSmall = Base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+    labelLarge = Base.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+)
+
+private val RideShapes = Shapes(
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
 @Composable
 fun RideTalkTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme) {
+    MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, typography = RideType, shapes = RideShapes) {
         CompositionLocalProvider(LocalStatusColors provides if (dark) DarkStatus else LightStatus) {
             content()
         }

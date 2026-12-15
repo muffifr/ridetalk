@@ -1,41 +1,65 @@
 package com.ridetalk.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** The big coloured card at the top of the home screen: the one thing to know right now. */
+/** The soft container and strong tone for a status kind. */
+data class Tone(val container: Color, val onContainer: Color, val strong: Color)
+
+@Composable
+fun tone(kind: StatusKind): Tone {
+    val c = LocalStatusColors.current
+    return when (kind) {
+        StatusKind.Ready -> Tone(c.ready, c.onReady, c.readyStrong)
+        StatusKind.Busy -> Tone(c.busy, c.onBusy, c.busyStrong)
+        StatusKind.Attention -> Tone(c.attention, c.onAttention, c.attentionStrong)
+    }
+}
+
+/** A coloured card with an icon, title and explanation: a status worth reading, outside the home hero. */
 @Composable
 fun StatusCard(h: Headline, modifier: Modifier = Modifier) {
-    val c = LocalStatusColors.current
-    val (bg, fg) = when (h.kind) {
-        StatusKind.Ready -> c.ready to c.onReady
-        StatusKind.Busy -> c.busy to c.onBusy
-        StatusKind.Attention -> c.attention to c.onAttention
-    }
+    val t = tone(h.kind)
     val icon = when (h.kind) {
         StatusKind.Ready -> Icons.Filled.CheckCircle
         StatusKind.Busy -> Icons.Filled.Info
@@ -43,14 +67,109 @@ fun StatusCard(h: Headline, modifier: Modifier = Modifier) {
     }
     Card(
         modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = t.container, contentColor = t.onContainer),
     ) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(36.dp))
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = t.strong, modifier = Modifier.size(32.dp))
             Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(h.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(h.title, style = MaterialTheme.typography.titleLarge)
                 Text(h.detail, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** A small rounded label with a dot: "Linked", "On the call", "Needs you". */
+@Composable
+fun StatusPill(label: String, kind: StatusKind, modifier: Modifier = Modifier) {
+    val t = tone(kind)
+    Row(
+        modifier.clip(CircleShape).background(t.container).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(t.strong))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = t.onContainer, maxLines = 1)
+    }
+}
+
+/** The partner's initial in a circle, like a contact photo in the phone app; an optional coloured ring shows the link. */
+@Composable
+fun Avatar(name: String, size: Dp, ring: Color? = null, modifier: Modifier = Modifier) {
+    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    val inner = @Composable {
+        Box(
+            Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                initial,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                style = if (size >= 96.dp) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+    if (ring == null) Box(modifier) { inner() } else Box(
+        modifier.border(3.dp, ring, CircleShape).padding(6.dp),
+        contentAlignment = Alignment.Center,
+    ) { inner() }
+}
+
+/** An icon in a tinted rounded square, the way Android's own Settings marks each row. */
+@Composable
+fun IconBadge(icon: ImageVector, container: Color, tint: Color, size: Dp = 40.dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size / 3.2f)).background(container),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.55f)) }
+}
+
+/**
+ * The one big action on a screen: tall enough to hit with gloves on a moving bike
+ * (Android for Cars asks for 76 dp targets), with an icon so it reads before the words do.
+ */
+@Composable
+fun BigActionButton(
+    text: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        colors = if (danger) ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
+        else ButtonDefaults.buttonColors(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 76.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleLarge, maxLines = 2, textAlign = TextAlign.Center)
+    }
+}
+
+/** One status at a glance in the home screen's strip: icon, what it is, and how it is. */
+@Composable
+fun GlanceTile(icon: ImageVector, label: String, value: String, kind: StatusKind?, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val t = kind?.let { tone(it) }
+    Surface(modifier, shape = MaterialTheme.shapes.large, color = cs.surfaceContainer) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box {
+                IconBadge(icon, t?.container ?: cs.surfaceContainerHigh, t?.strong ?: cs.onSurfaceVariant, size = 36.dp)
+            }
+            Column {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(value, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -62,10 +181,11 @@ fun Section(title: String?, modifier: Modifier = Modifier, content: @Composable 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) {
             Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp),
+                title.uppercase(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
             )
         }
         Card(
@@ -73,28 +193,35 @@ fun Section(title: String?, modifier: Modifier = Modifier, content: @Composable 
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         ) {
-            Column(Modifier.padding(vertical = 8.dp)) { content() }
+            Column(Modifier.padding(vertical = 6.dp)) { content() }
         }
     }
 }
+
+/** A thin line between rows of a [Section], indented past the icons. */
+@Composable
+fun RowDivider(indent: Dp = 72.dp) =
+    HorizontalDivider(Modifier.padding(start = indent, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
 /** Padding for plain content inside a [Section], matching the rows. */
 val SectionPadding = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
 
 /**
  * One line in a [Section]: optional leading icon, title, explanation, and a trailing switch or arrow.
- * The whole row is the touch target (at least 56 dp tall).
+ * The whole row is the touch target (at least 64 dp tall).
  */
 @Composable
 fun SettingRow(
     title: String,
     detail: String? = null,
     icon: ImageVector? = null,
-    iconTint: androidx.compose.ui.graphics.Color? = null,
+    iconTint: Color? = null,
     checked: Boolean? = null,
     enabled: Boolean = true,
+    iconContainer: Color? = null,
     onClick: (() -> Unit)? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
     val click = when {
         !enabled -> Modifier
         checked != null && onClick != null -> Modifier.clickable(role = Role.Switch, onClick = onClick)
@@ -102,17 +229,17 @@ fun SettingRow(
         else -> Modifier
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).then(click).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).then(click).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = iconTint ?: MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+            IconBadge(icon, iconContainer ?: cs.surfaceContainerHigh, iconTint ?: cs.onSurfaceVariant)
         }
         Column(Modifier.weight(1f).padding(start = if (icon != null) 16.dp else 0.dp, end = 8.dp)) {
             val alpha = if (enabled) 1f else 0.5f
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface.copy(alpha = alpha))
             if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant.copy(alpha = alpha))
             }
         }
         when {
@@ -120,7 +247,7 @@ fun SettingRow(
             onClick != null && enabled -> Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = cs.onSurfaceVariant,
             )
         }
     }
