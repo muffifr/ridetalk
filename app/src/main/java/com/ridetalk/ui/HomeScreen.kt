@@ -220,9 +220,11 @@ fun CallControls(onHangUp: () -> Unit) {
 fun RideSection(
     partner: String?,
     ride: RideUiState,
-    missing: List<Missing>,
+    linkOn: Boolean,
     onPair: () -> Unit,
     onStartRide: () -> Unit,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
 ) {
     Section("Ride") {
         if (partner == null) {
@@ -234,22 +236,33 @@ fun RideSection(
             return@Section
         }
         CheckRow(
-            ok = ride.linkUp,
+            ok = linkOn && ride.linkUp,
             title = partner,
-            detail = if (ride.linkUp) "Phones linked" else "Looking for their phone…",
+            detail = when {
+                !linkOn -> "Disconnected"
+                ride.linkUp -> "Phones linked"
+                else -> "Looking for their phone…"
+            },
+            fixLabel = if (linkOn) null else "Connect",
+            onFix = onConnect,
         )
         if (!rideActive(ride.state)) {
-            val blocker = startRideBlocker(partner, ride.linkUp, missing)
+            val blocker = startRideBlocker(partner, linkOn, ride.linkUp)
             Button(
                 onClick = onStartRide,
                 enabled = blocker == null,
                 modifier = Modifier.fillMaxWidth().height(64.dp),
             ) { Text("Start ride", style = MaterialTheme.typography.titleLarge) }
             Text(
-                blocker ?: "Both phones join the call straight away, no answering needed.",
+                blocker ?: "Both phones join the call straight away. No helmet? The phone's speaker, or wired earphones, are used.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (linkOn) {
+            OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
+                Text(if (rideActive(ride.state)) "End ride and disconnect" else "Disconnect")
+            }
         }
     }
 }
@@ -260,6 +273,7 @@ fun HomeScreen(
     phase: CallPhase,
     route: String?,
     ride: RideUiState,
+    linkOn: Boolean,
     partner: String?,
     autoAnswerIn: Int?,
     permsDeniedBefore: Boolean,
@@ -269,6 +283,8 @@ fun HomeScreen(
     onPair: () -> Unit,
     onStartRide: () -> Unit,
     onHangUpRide: () -> Unit,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -279,7 +295,7 @@ fun HomeScreen(
                 ?: headline(phase, state.helmet, state.missing, route, autoAnswerIn),
         )
         if (riding) CallControls(onHangUpRide) else if (phase != CallPhase.Idle) CallControls(onHangUp)
-        RideSection(partner, ride, state.missing, onPair, onStartRide)
+        RideSection(partner, ride, linkOn, onPair, onStartRide, onConnect, onDisconnect)
         UpdateBanner(onOpenSettings)
         ReadyList(state, permsDeniedBefore, onAskPermissions)
         HelmetTests(canTest = state.permsGranted, callIdle = phase == CallPhase.Idle && !riding, onRing = onRing)

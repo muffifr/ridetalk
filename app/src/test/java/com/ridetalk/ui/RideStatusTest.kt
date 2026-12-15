@@ -25,10 +25,11 @@ class RideStatusTest {
 
     @Test
     fun startRide_blockedUntilPairedReadyAndLinked() {
-        assertEquals("Pair with your partner's phone first.", startRideBlocker(null, true, emptyList()))
-        assertEquals("Sort out the list below first.", startRideBlocker("Sam", true, listOf(Missing.Wifi)))
-        assertTrue(startRideBlocker("Sam", false, emptyList())!!.startsWith("Looking for Sam"))
-        assertNull(startRideBlocker("Sam", true, emptyList()))
+        assertEquals("Pair with your partner's phone first.", startRideBlocker(null, linkOn = true, linkUp = true))
+        assertTrue(startRideBlocker("Sam", linkOn = false, linkUp = false)!!.startsWith("Disconnected"))
+        assertTrue(startRideBlocker("Sam", linkOn = true, linkUp = false)!!.startsWith("Looking for Sam"))
+        // No helmet or other phone check blocks a ride: only the link does.
+        assertNull(startRideBlocker("Sam", linkOn = true, linkUp = true))
     }
 
     @Test

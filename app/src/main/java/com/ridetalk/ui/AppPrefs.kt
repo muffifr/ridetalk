@@ -15,6 +15,11 @@ class AppPrefs(private val context: Context) {
         get() = p.getBoolean("auto_answer", true)
         set(v) = p.edit().putBoolean("auto_answer", v).apply()
 
+    /** Keep the link to the partner's phone open. Off after the rider taps Disconnect, until Connect. */
+    var linkOn: Boolean
+        get() = p.getBoolean("link_on", true)
+        set(v) = p.edit().putBoolean("link_on", v).apply()
+
     /** Keep the screen on while the helmet is ringing or a call is live. */
     var keepScreenOn: Boolean
         get() = p.getBoolean("keep_screen_on", true)
