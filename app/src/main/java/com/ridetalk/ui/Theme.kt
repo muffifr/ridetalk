@@ -46,11 +46,16 @@ private val DarkStatus = StatusColors(
 
 val LocalStatusColors = staticCompositionLocalOf { LightStatus }
 
-// RideTalk's own colours: the logo's orange as the one accent, on calm neutral surfaces, the way
+// RideTalk's own colours: the logo's lime as the one accent, on calm neutral surfaces, the way
 // rider apps like Cardo Connect and Sena keep the brand colour for the actions that matter.
+// Lime is too light for text on white, so light mode uses a deep lime-green for text and icons
+// and keeps the bright lime for filled shapes with dark ink on them.
+val BrandLime = Color(0xFFA6E22E)
+val BrandInk = Color(0xFF121412)
+
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFFC2410C), onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE4D5), onPrimaryContainer = Color(0xFF3D1300),
+    primary = Color(0xFF3F6212), onPrimary = Color.White,
+    primaryContainer = BrandLime, onPrimaryContainer = BrandInk,
     secondary = Color(0xFF5B5F66), onSecondary = Color.White,
     secondaryContainer = Color(0xFFE6E8EC), onSecondaryContainer = Color(0xFF1B1D21),
     tertiary = Color(0xFF1E8E3E), onTertiary = Color.White,
@@ -65,8 +70,8 @@ private val LightScheme = lightColorScheme(
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFFFF8A4C), onPrimary = Color(0xFF2B0D00),
-    primaryContainer = Color(0xFF5C2306), onPrimaryContainer = Color(0xFFFFDCC9),
+    primary = BrandLime, onPrimary = BrandInk,
+    primaryContainer = Color(0xFF2B3A10), onPrimaryContainer = Color(0xFFD6F2A3),
     secondary = Color(0xFFB9BDC5), onSecondary = Color(0xFF1E2024),
     secondaryContainer = Color(0xFF2C2F34), onSecondaryContainer = Color(0xFFE2E4E8),
     tertiary = Color(0xFF4CC46F), onTertiary = Color(0xFF00210B),

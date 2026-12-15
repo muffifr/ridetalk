@@ -145,7 +145,7 @@ fun BigActionButton(
         enabled = enabled,
         shape = CircleShape,
         colors = if (danger) ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
-        else ButtonDefaults.buttonColors(),
+        else ButtonDefaults.buttonColors(containerColor = BrandLime, contentColor = BrandInk),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 16.dp),
         modifier = modifier.fillMaxWidth().heightIn(min = 76.dp),
     ) {
