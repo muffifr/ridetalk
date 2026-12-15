@@ -21,6 +21,7 @@ import com.ridetalk.link.Msg
 import com.ridetalk.link.NearbyLink
 import com.ridetalk.pairing.Partner
 import com.ridetalk.pairing.PartnerStore
+import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.session.Event
 import com.ridetalk.session.State
 import com.ridetalk.session.Tone
@@ -74,6 +75,13 @@ class RideService : Service() {
         link.onLinkDown = controller::linkDown
         link.onLog = PocService::log
         link.onError = { linkError.value = it }
+        link.onPartnerInfo = { p ->
+            // Same partner, new name or picture: keep it so the screens and the next ride show it.
+            if (store.get()?.deviceId == p.deviceId) {
+                store.set(p)
+                controller.partnerChanged()
+            }
+        }
         calls = RealCallWatcher(this, controller::realCallRinging, controller::realCallAnswered, controller::realCallEnded)
         scope.launch {
             controller.ui.collect {
@@ -108,7 +116,7 @@ class RideService : Service() {
                 linkError.value = null
                 pairing.value = true
                 found.value = emptyList()
-                link.startPairing(prefs.myName) { found.value = it }
+                link.startPairing(prefs.myName, prefs.myPic) { found.value = it }
             }
             ACTION_PAIR_STOP -> {
                 pairing.value = false
@@ -120,7 +128,7 @@ class RideService : Service() {
                 val id = intent.getStringExtra(EXTRA_ID)
                 val name = intent.getStringExtra(EXTRA_NAME)
                 if (id != null && name != null) {
-                    store.set(Partner(id, name))
+                    store.set(Partner(id, name, ProfilePic.decode(intent.getStringExtra(EXTRA_PIC)) ?: ProfilePic()))
                     prefs.linkOn = true
                     controller.partnerChanged()
                     PocService.log("Paired with $name")
@@ -157,7 +165,7 @@ class RideService : Service() {
             return
         }
         calls.start()
-        link.arm(p, prefs.myName)
+        link.arm(p, prefs.myName, prefs.myPic)
     }
 
     private fun shutDown() {
@@ -275,6 +283,7 @@ class RideService : Service() {
         const val ACTION_DISCONNECT = "com.ridetalk.ride.DISCONNECT"
         private const val EXTRA_ID = "id"
         private const val EXTRA_NAME = "name"
+        private const val EXTRA_PIC = "pic"
         private const val CHANNEL = "ride_link"
         private const val NOTIFICATION_ID = 8
 
@@ -296,7 +305,7 @@ class RideService : Service() {
         fun confirmPair(context: Context, p: Partner) {
             context.startForegroundService(
                 Intent(context, RideService::class.java).setAction(ACTION_CONFIRM_PAIR)
-                    .putExtra(EXTRA_ID, p.deviceId).putExtra(EXTRA_NAME, p.name),
+                    .putExtra(EXTRA_ID, p.deviceId).putExtra(EXTRA_NAME, p.name).putExtra(EXTRA_PIC, p.pic.encode()),
             )
         }
     }

@@ -17,6 +17,7 @@ import com.google.android.gms.nearby.connection.PayloadCallback
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
 import com.ridetalk.pairing.EndpointInfo
+import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.pairing.Partner
 
 /**
@@ -48,6 +49,9 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     var onError: (String) -> Unit = {}
 
     private var myName = "Rider"
+    private var myPic = ProfilePic()
+    /** The partner announced a new name or picture: the caller stores it. */
+    var onPartnerInfo: (Partner) -> Unit = {}
     private var partner: Partner? = null
     private var pairing: ((List<Partner>) -> Unit)? = null
     private val pairFound = LinkedHashMap<String, Partner>()
@@ -61,13 +65,14 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     // ---- pairing ----
 
     /** Lists RideTalk phones that are also on their pairing screen. [onFound] gets the full list each time. */
-    fun startPairing(name: String, onFound: (List<Partner>) -> Unit) {
+    fun startPairing(name: String, pic: ProfilePic, onFound: (List<Partner>) -> Unit) {
         stop()
         myName = name
+        myPic = pic
         pairing = onFound
         pairFound.clear()
         onFound(emptyList())
-        val info = EndpointInfo.format(myDeviceId, name)
+        val info = EndpointInfo.format(myDeviceId, name, pic)
         client.startAdvertising(info, PAIR_SERVICE, refuseAll, advertising())
             .addOnFailureListener { fail("Pairing: can't announce this phone", it) }
         client.startDiscovery(PAIR_SERVICE, pairDiscovery, discovery())
@@ -100,11 +105,15 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     // ---- armed ----
 
     /** Look for [p] and keep a link to it up until [stop]. */
-    fun arm(p: Partner, name: String) {
-        if (partner == p && myName == name && pairing == null && (searching || connected != null)) return
+    fun arm(p: Partner, name: String, pic: ProfilePic) {
+        if (partner?.deviceId == p.deviceId && myName == name && myPic == pic && pairing == null && (searching || connected != null)) {
+            partner = p
+            return
+        }
         stop()
         partner = p
         myName = name
+        myPic = pic
         onLog("Looking for ${p.name}")
         search()
     }
@@ -125,7 +134,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     private fun search() {
         if (searching || partner == null) return
         searching = true
-        val info = EndpointInfo.format(myDeviceId, myName)
+        val info = EndpointInfo.format(myDeviceId, myName, myPic)
         client.startAdvertising(info, RIDE_SERVICE, lifecycle, advertising())
             .addOnFailureListener { fail("Can't announce this phone", it) }
         client.startDiscovery(RIDE_SERVICE, rideDiscovery, discovery())
@@ -144,6 +153,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             val p = EndpointInfo.parse(info.endpointName) ?: return
             if (p.deviceId != partner?.deviceId) return
             partnerEndpoint = endpointId
+            noteInfo(p)
             onLog("Found ${p.name}")
             requestIfMine()
             // If the partner hasn't asked within a few seconds (it may not see us), ask ourselves.
@@ -156,6 +166,14 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         }
     }
 
+    /** Keeps the partner's name and picture current: either rider can change theirs after pairing. */
+    private fun noteInfo(p: Partner) {
+        val old = partner ?: return
+        if (p.name == old.name && p.pic == old.pic) return
+        partner = old.copy(name = p.name, pic = p.pic)
+        onPartnerInfo(partner!!)
+    }
+
     private val fallback = Runnable { requestIfMine(force = true) }
 
     private fun requestIfMine(force: Boolean = false) {
@@ -164,7 +182,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         if (connected != null || connecting) return
         if (!force && !EndpointInfo.iRequest(myDeviceId, p.deviceId)) return // the partner asks; we accept
         connecting = true
-        client.requestConnection(EndpointInfo.format(myDeviceId, myName), ep, lifecycle)
+        client.requestConnection(EndpointInfo.format(myDeviceId, myName, myPic), ep, lifecycle)
             .addOnFailureListener {
                 connecting = false
                 val code = (it as? com.google.android.gms.common.api.ApiException)?.statusCode
@@ -189,6 +207,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
             val p = EndpointInfo.parse(info.endpointName)
             if (p != null && p.deviceId == partner?.deviceId && connected == null) {
+                noteInfo(p)
                 client.acceptConnection(endpointId, payloads)
             } else {
                 client.rejectConnection(endpointId)

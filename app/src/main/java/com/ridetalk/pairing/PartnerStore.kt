@@ -9,15 +9,16 @@ class PartnerStore(context: Context) {
 
     fun get(): Partner? {
         val id = p.getString(KEY_ID, null) ?: return null
-        return Partner(id, p.getString(KEY_NAME, null) ?: "Partner")
+        return Partner(id, p.getString(KEY_NAME, null) ?: "Partner", ProfilePic.decode(p.getString(KEY_PIC, null)) ?: ProfilePic())
     }
 
     fun set(partner: Partner) {
-        p.edit().putString(KEY_ID, partner.deviceId).putString(KEY_NAME, partner.name).apply()
+        p.edit().putString(KEY_ID, partner.deviceId).putString(KEY_NAME, partner.name)
+            .putString(KEY_PIC, partner.pic.encode()).apply()
     }
 
     fun clear() {
-        p.edit().remove(KEY_ID).remove(KEY_NAME).apply()
+        p.edit().remove(KEY_ID).remove(KEY_NAME).remove(KEY_PIC).apply()
     }
 
     /** A random id made on first run. Never shown to anyone; it only tells the two phones apart. */
@@ -29,6 +30,7 @@ class PartnerStore(context: Context) {
     private companion object {
         const val KEY_ID = "partner_id"
         const val KEY_NAME = "partner_name"
+        const val KEY_PIC = "partner_pic"
         const val KEY_ME = "my_device_id"
     }
 }

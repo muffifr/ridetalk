@@ -19,6 +19,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +48,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ridetalk.pairing.PicIcon
+import com.ridetalk.pairing.ProfilePic
 
 /** The soft container and strong tone for a status kind. */
 data class Tone(val container: Color, val onContainer: Color, val strong: Color)
@@ -94,21 +102,54 @@ fun StatusPill(label: String, kind: StatusKind, modifier: Modifier = Modifier) {
     }
 }
 
-/** The partner's initial in a circle, like a contact photo in the phone app; an optional coloured ring shows the link. */
+/** The icon drawn for each profile picture choice; null means the name's initial. */
+fun PicIcon.vector(): ImageVector? = when (this) {
+    PicIcon.Initial -> null
+    PicIcon.Motorcycle -> RideIcons.Motorcycle
+    PicIcon.Headset -> RideIcons.Headset
+    PicIcon.Bolt -> RideIcons.Bolt
+    PicIcon.Star -> Icons.Filled.Star
+    PicIcon.Heart -> Icons.Filled.Favorite
+    PicIcon.Flag -> RideIcons.Flag
+    PicIcon.Mountain -> RideIcons.Mountain
+    PicIcon.Music -> RideIcons.Music
+    PicIcon.Face -> Icons.Filled.Face
+    PicIcon.ThumbUp -> Icons.Filled.ThumbUp
+    PicIcon.Wrench -> Icons.Filled.Build
+    PicIcon.Pin -> Icons.Filled.LocationOn
+}
+
+/**
+ * A rider's profile picture in a circle, like a contact photo in the phone app: their chosen icon on their
+ * chosen colour, or their initial. Without a [pic], the theme's colours. An optional coloured ring shows the link.
+ */
 @Composable
-fun Avatar(name: String, size: Dp, ring: Color? = null, modifier: Modifier = Modifier) {
+fun Avatar(name: String, size: Dp, ring: Color? = null, modifier: Modifier = Modifier, pic: ProfilePic? = null) {
     val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    val bg = pic?.let { Color(it.color.argb) } ?: MaterialTheme.colorScheme.primaryContainer
+    val fg = when {
+        pic == null -> MaterialTheme.colorScheme.onPrimaryContainer
+        pic.color.isLight -> Color(0xFF1B1B1B)
+        else -> Color.White
+    }
+    val vector = pic?.icon?.vector()
     val inner = @Composable {
         Box(
-            Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            Modifier.size(size).clip(CircleShape).background(bg),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                initial,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                style = if (size >= 96.dp) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
+            if (vector != null) {
+                Icon(vector, contentDescription = null, tint = fg, modifier = Modifier.size(size * 0.55f))
+            } else {
+                Text(
+                    initial,
+                    color = fg,
+                    style = if (size >= 96.dp) MaterialTheme.typography.displayMedium
+                    else if (size >= 48.dp) MaterialTheme.typography.headlineMedium
+                    else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
     if (ring == null) Box(modifier) { inner() } else Box(

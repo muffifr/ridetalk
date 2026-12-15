@@ -1,26 +1,32 @@
 package com.ridetalk.pairing
 
-/** The other phone in a ride: its stable id and the name its rider chose. */
-data class Partner(val deviceId: String, val name: String)
+/** The other phone in a ride: its stable id, the name its rider chose and their profile picture. */
+data class Partner(val deviceId: String, val name: String, val pic: ProfilePic = ProfilePic())
 
 /**
- * What each phone announces over Nearby: `"deviceId|name"`.
- * The id never contains `|`; the name may, so only the first `|` splits.
+ * What each phone announces over Nearby: `"deviceId|name"`, then [PIC_SEP] and the two-character profile picture.
+ * The id never contains `|`; the name may, so only the first `|` splits. An older app's info has no picture.
  */
 object EndpointInfo {
     /** Nearby keeps endpoint info short; long names are cut. */
     const val MAX_NAME = 30
 
-    fun format(deviceId: String, name: String): String =
-        "$deviceId|${name.trim().take(MAX_NAME).ifEmpty { "Rider" }}"
+    /** Separates the name from the picture code; a control character no one types into a name. */
+    const val PIC_SEP = '\u001F'
+
+    fun format(deviceId: String, name: String, pic: ProfilePic = ProfilePic()): String =
+        "$deviceId|${name.replace(PIC_SEP, ' ').trim().take(MAX_NAME).ifEmpty { "Rider" }}$PIC_SEP${pic.encode()}"
 
     fun parse(info: String?): Partner? {
         if (info == null) return null
         val bar = info.indexOf('|')
         if (bar <= 0) return null
         val id = info.substring(0, bar)
-        val name = info.substring(bar + 1).ifBlank { "Rider" }
-        return Partner(id, name)
+        var rest = info.substring(bar + 1)
+        val sep = rest.lastIndexOf(PIC_SEP)
+        val pic = if (sep >= 0) ProfilePic.decode(rest.substring(sep + 1)) else null
+        if (sep >= 0) rest = rest.substring(0, sep)
+        return Partner(id, rest.ifBlank { "Rider" }, pic ?: ProfilePic())
     }
 
     /**
