@@ -1,0 +1,295 @@
+package com.ridetalk.service
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.telecom.DisconnectCause
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.ridetalk.MainActivity
+import com.ridetalk.audio.AudioEngine
+import com.ridetalk.debug.PocService
+import com.ridetalk.link.Msg
+import com.ridetalk.link.NearbyLink
+import com.ridetalk.pairing.Partner
+import com.ridetalk.pairing.PartnerStore
+import com.ridetalk.session.Event
+import com.ridetalk.session.State
+import com.ridetalk.session.Tone
+import com.ridetalk.telecom.RideConnectionService
+import com.ridetalk.telecom.TelecomGateway
+import com.ridetalk.telecom.TelecomListener
+import com.ridetalk.ui.AUTO_ANSWER_SECONDS
+import com.ridetalk.ui.AppPrefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Keeps this phone linked to its partner's and runs rides, with the screen off and the app closed.
+ *
+ * - **Armed** (after the app opens with a partner): a foreground service holds the Nearby link,
+ *   so a Start ride on either phone rings both helmets.
+ * - **Pairing:** the same service runs the pairing search, so the radio is never used twice.
+ */
+class RideService : Service() {
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+
+    private lateinit var store: PartnerStore
+    private lateinit var prefs: AppPrefs
+    private lateinit var telecom: TelecomGateway
+    private lateinit var link: NearbyLink
+    private lateinit var calls: RealCallWatcher
+    private lateinit var controller: RideController
+    @Volatile private var audio: AudioEngine? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        store = PartnerStore(this)
+        prefs = AppPrefs(this)
+        telecom = TelecomGateway(this)
+        telecom.registerAccount()
+        link = NearbyLink(this, store.myDeviceId())
+        controller = RideController(scope, Ports(), ::config, autoAnswerMs = AUTO_ANSWER_SECONDS * 1000L)
+        link.onMsg = { m -> if (m is Msg.Audio) controller.remoteAudio(m, ::play) else controller.remote(m) }
+        link.onLinkUp = controller::linkUp
+        link.onLinkDown = controller::linkDown
+        link.onLog = PocService::log
+        calls = RealCallWatcher(this, controller::realCallRinging, controller::realCallEnded)
+        scope.launch {
+            controller.ui.collect {
+                ui.value = it
+                updateNotification(it)
+            }
+        }
+    }
+
+    private fun config(): RideController.Config? {
+        val p = store.get() ?: return null
+        return RideController.Config(p.name, prefs.myName, prefs.autoAnswer)
+    }
+
+    private fun play(seq: Int, pcm: ByteArray) {
+        audio?.playIncoming(seq, pcm)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        goForeground(ui.value)
+        when (intent?.action) {
+            ACTION_ARM, null -> arm()
+            ACTION_START_RIDE -> controller.startRide()
+            ACTION_HANG_UP -> controller.hangUp()
+            ACTION_PAIR -> {
+                pairing.value = true
+                found.value = emptyList()
+                link.startPairing(prefs.myName) { found.value = it }
+            }
+            ACTION_PAIR_STOP -> {
+                pairing.value = false
+                found.value = emptyList()
+                link.stop()
+                arm()
+            }
+            ACTION_CONFIRM_PAIR -> {
+                val id = intent.getStringExtra(EXTRA_ID)
+                val name = intent.getStringExtra(EXTRA_NAME)
+                if (id != null && name != null) {
+                    store.set(Partner(id, name))
+                    controller.partnerChanged()
+                    PocService.log("Paired with $name")
+                }
+                pairing.value = false
+                found.value = emptyList()
+                link.stop()
+                arm()
+            }
+            ACTION_FORGET -> {
+                // The app only offers this between rides.
+                store.clear()
+                controller.partnerChanged()
+                link.stop()
+                shutDown()
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun arm() {
+        val p = store.get()
+        if (p == null) {
+            if (!pairing.value && ui.value.state == State.Idle) shutDown()
+            return
+        }
+        calls.start()
+        link.arm(p, prefs.myName)
+    }
+
+    private fun shutDown() {
+        calls.stop()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        link.stop()
+        calls.stop()
+        audio?.stop()
+        audio = null
+        scope.cancel()
+        ui.value = ui.value.copy(state = State.Idle, linkUp = false)
+        super.onDestroy()
+    }
+
+    /** Carries out what the ride decides, on the controller's thread. */
+    private inner class Ports : RidePorts {
+        private val listener = object : TelecomListener {
+            override fun onAnswer() = controller.callEvent(Event.LocalAnswer)
+            override fun onReject() = controller.callEvent(Event.LocalReject)
+            override fun onHangUp() = controller.callEvent(Event.LocalHangUp)
+            override fun onHold() = controller.callEvent(Event.LocalHold)
+            override fun onUnhold() = controller.callEvent(Event.LocalUnhold)
+            override fun onAudioRoute(route: String) {
+                PocService.log("Ride audio route: $route")
+                PocService.audioRoute.value = route
+            }
+        }
+
+        override fun showIncoming(partnerName: String) {
+            // A call left over from the last ride would take this ride's place: end it first.
+            if (RideConnectionService.current != null) telecom.disconnect(DisconnectCause.LOCAL)
+            telecom.showIncomingRide(partnerName, listener)
+        }
+
+        override fun setActive() = telecom.setActive()
+        override fun setHold() = telecom.setOnHold()
+        override fun disconnect() {
+            telecom.disconnect(DisconnectCause.LOCAL)
+            PocService.audioRoute.value = null
+        }
+
+        override fun send(m: Msg) = link.send(m)
+
+        override fun startAudio() {
+            audio?.stop()
+            // A fresh engine (and jitter buffer) each time: sequence numbers restart with each ride.
+            audio = AudioEngine(controller::capturedFrame).also { it.start() }
+        }
+
+        override fun stopAudio() {
+            audio?.stop()
+            audio = null
+        }
+
+        override fun playTone(t: Tone) {
+            val a = audio
+            if (a != null) a.playTone(t) else TonePlayer.play(t)
+        }
+    }
+
+    // ---- foreground notification ----
+
+    private fun notification(s: RideUiState) = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+        .setContentTitle(
+            when {
+                pairing.value -> "Pairing"
+                s.state == State.Live -> "Talking with ${s.partnerName}"
+                s.state == State.Ringing || s.state == State.WaitingForPartner -> "Ride with ${s.partnerName}"
+                s.state == State.Reconnecting -> "Reconnecting to ${s.partnerName}"
+                s.state == State.OnHold -> "Ride on hold"
+                s.linkUp -> "Ready to ride with ${s.partnerName}"
+                else -> "Looking for ${s.partnerName ?: "your partner"}"
+            },
+        )
+        .setContentText("RideTalk keeps the link to your partner's phone open.")
+        .setOngoing(true)
+        .setContentIntent(
+            PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
+        )
+        .build()
+
+    private fun updateNotification(s: RideUiState) {
+        if (store.get() == null && !pairing.value) return
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(s)) }
+    }
+
+    private fun goForeground(s: RideUiState) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Ride link", NotificationManager.IMPORTANCE_LOW))
+        val n = notification(s)
+        // Started from the open app, the service keeps the right to use the mic later in a pocket.
+        val types = foregroundTypes()
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, n, types)
+        } catch (e: Exception) {
+            // Started in the background (e.g. after Android restarted it): mic type isn't allowed then.
+            PocService.log("Foreground with all types failed ($e); retrying with the link only")
+            runCatching {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, n, connectedDeviceType())
+            }
+        }
+    }
+
+    private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+
+    private fun connectedDeviceType() =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+
+    private fun foregroundTypes(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return connectedDeviceType()
+        var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+        if (granted(Manifest.permission.RECORD_AUDIO)) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        return t
+    }
+
+    companion object {
+        const val ACTION_ARM = "com.ridetalk.ride.ARM"
+        const val ACTION_START_RIDE = "com.ridetalk.ride.START"
+        const val ACTION_HANG_UP = "com.ridetalk.ride.HANG_UP"
+        const val ACTION_PAIR = "com.ridetalk.ride.PAIR"
+        const val ACTION_PAIR_STOP = "com.ridetalk.ride.PAIR_STOP"
+        const val ACTION_CONFIRM_PAIR = "com.ridetalk.ride.CONFIRM_PAIR"
+        const val ACTION_FORGET = "com.ridetalk.ride.FORGET"
+        private const val EXTRA_ID = "id"
+        private const val EXTRA_NAME = "name"
+        private const val CHANNEL = "ride_link"
+        private const val NOTIFICATION_ID = 8
+
+        private val ui = MutableStateFlow(RideUiState())
+        /** Ride state for the screen. */
+        val state: StateFlow<RideUiState> = ui
+        private val pairing = MutableStateFlow(false)
+        private val found = MutableStateFlow<List<Partner>>(emptyList())
+        /** Phones seen on their pairing screen, while this one is pairing. */
+        val pairCandidates: StateFlow<List<Partner>> = found
+
+        fun send(context: Context, action: String) {
+            context.startForegroundService(Intent(context, RideService::class.java).setAction(action))
+        }
+
+        fun confirmPair(context: Context, p: Partner) {
+            context.startForegroundService(
+                Intent(context, RideService::class.java).setAction(ACTION_CONFIRM_PAIR)
+                    .putExtra(EXTRA_ID, p.deviceId).putExtra(EXTRA_NAME, p.name),
+            )
+        }
+    }
+}

@@ -3,6 +3,7 @@ package com.ridetalk.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.ridetalk.checks.HelmetChecks
 import com.ridetalk.checks.MicResult
 import com.ridetalk.checks.MicVerdict
+import com.ridetalk.service.RideUiState
 import com.ridetalk.update.UpdateBanner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -51,7 +53,7 @@ fun ReadyList(s: PhoneState, permsDeniedBefore: Boolean, onAskPermissions: () ->
         )
         CheckRow(
             ok = s.permsGranted, title = "Permissions",
-            detail = if (s.permsGranted) "Microphone, Bluetooth and notifications allowed" else "Microphone, Bluetooth and notifications are needed",
+            detail = if (s.permsGranted) "Microphone, nearby devices, phone and notifications allowed" else "Microphone, nearby devices, phone and notifications are needed",
             fixLabel = if (permsDeniedBefore) "Open settings" else "Allow",
             onFix = { if (permsDeniedBefore) PhoneSettings.appDetails(c) else onAskPermissions() },
         )
@@ -213,31 +215,74 @@ fun CallControls(onHangUp: () -> Unit) {
     ) { Text("Hang up", style = MaterialTheme.typography.titleLarge) }
 }
 
+/** Partner, link and the Start ride button. */
+@Composable
+fun RideSection(
+    partner: String?,
+    ride: RideUiState,
+    missing: List<Missing>,
+    onPair: () -> Unit,
+    onStartRide: () -> Unit,
+) {
+    Section("Ride") {
+        if (partner == null) {
+            Text(
+                "Pair with your partner's phone once. Both of you open RideTalk, tap Pair, and check you see the same code.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(onClick = onPair, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Pair with partner") }
+            return@Section
+        }
+        CheckRow(
+            ok = ride.linkUp,
+            title = partner,
+            detail = if (ride.linkUp) "Phones linked" else "Looking for their phone…",
+        )
+        if (!rideActive(ride.state)) {
+            val blocker = startRideBlocker(partner, ride.linkUp, missing)
+            Button(
+                onClick = onStartRide,
+                enabled = blocker == null,
+                modifier = Modifier.fillMaxWidth().height(64.dp),
+            ) { Text("Start ride", style = MaterialTheme.typography.titleLarge) }
+            Text(
+                blocker ?: "Both helmets will ring. Answer with your helmet button.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 fun HomeScreen(
     state: PhoneState,
     phase: CallPhase,
     route: String?,
+    ride: RideUiState,
+    partner: String?,
     autoAnswerIn: Int?,
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
     onRing: () -> Unit,
     onHangUp: () -> Unit,
+    onPair: () -> Unit,
+    onStartRide: () -> Unit,
+    onHangUpRide: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val riding = rideActive(ride.state)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        StatusCard(headline(phase, state.helmet, state.missing, route, autoAnswerIn))
-        if (phase != CallPhase.Idle) CallControls(onHangUp)
+        StatusCard(
+            rideHeadline(ride.state, partner ?: ride.partnerName ?: "your partner")
+                ?: headline(phase, state.helmet, state.missing, route, autoAnswerIn),
+        )
+        if (riding) CallControls(onHangUpRide) else if (phase != CallPhase.Idle) CallControls(onHangUp)
+        RideSection(partner, ride, state.missing, onPair, onStartRide)
         UpdateBanner(onOpenSettings)
         ReadyList(state, permsDeniedBefore, onAskPermissions)
-        HelmetTests(canTest = state.permsGranted, callIdle = phase == CallPhase.Idle, onRing = onRing)
-        Text(
-            "Partner pairing and rides come in a later version. For now RideTalk checks this phone and helmet.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 24.dp),
-        )
+        HelmetTests(canTest = state.permsGranted, callIdle = phase == CallPhase.Idle && !riding, onRing = onRing)
+        Spacer(Modifier.height(24.dp))
     }
 }
-

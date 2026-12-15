@@ -24,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -39,6 +40,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.ridetalk.debug.PocService
+import com.ridetalk.pairing.Partner
+import com.ridetalk.pairing.PartnerStore
+import com.ridetalk.service.RideService
+import com.ridetalk.ui.PairScreen
+import com.ridetalk.ui.rideActive
 import com.ridetalk.ui.AppPrefs
 import com.ridetalk.ui.CallPhase
 import com.ridetalk.ui.HomeScreen
@@ -49,11 +55,13 @@ import com.ridetalk.ui.SettingsScreen
 import com.ridetalk.ui.secondsUntil
 import kotlinx.coroutines.delay
 
-private enum class Screen(val title: String) { Home("RideTalk"), Settings("Settings"), Log("Test log") }
+private enum class Screen(val title: String) { Home("RideTalk"), Settings("Settings"), Log("Test log"), Pair("Pair with partner") }
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: AppPrefs
+    private lateinit var partners: PartnerStore
+    private var partner by mutableStateOf<Partner?>(null)
     private var phoneState by mutableStateOf<PhoneState?>(null)
     /** Set after the rider answered the permission prompt without allowing everything. */
     private var permsDeniedBefore by mutableStateOf(false)
@@ -68,6 +76,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         prefs = AppPrefs(this)
+        partners = PartnerStore(this)
         if (PocService.lines.value.isEmpty()) {
             PocService.log("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         }
@@ -78,10 +87,11 @@ class MainActivity : ComponentActivity() {
 
     private fun refresh() {
         phoneState = PhoneState.read(this)
+        partner = partners.get()
     }
 
-    private fun applyKeepScreenOn(phase: CallPhase) {
-        if (prefs.keepScreenOn && phase != CallPhase.Idle) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    private fun applyKeepScreenOn(busy: Boolean) {
+        if (prefs.keepScreenOn && busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
@@ -92,6 +102,11 @@ class MainActivity : ComponentActivity() {
         val phase by PocService.phase.collectAsStateWithLifecycle()
         val route by PocService.audioRoute.collectAsStateWithLifecycle()
         val lines by PocService.lines.collectAsStateWithLifecycle()
+        val ride by RideService.state.collectAsStateWithLifecycle()
+        val found by RideService.pairCandidates.collectAsStateWithLifecycle()
+        val riding = rideActive(ride.state)
+        val busy = riding || phase != CallPhase.Idle
+        val permsGranted = phoneState?.permsGranted == true
         val autoAnswerAt by PocService.autoAnswerAt.collectAsStateWithLifecycle()
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(autoAnswerAt) {
@@ -111,7 +126,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(phase) { applyKeepScreenOn(phase) }
+        LaunchedEffect(busy) { applyKeepScreenOn(busy) }
+        // With a partner, keep the link armed so a ride from either phone rings both helmets.
+        LaunchedEffect(permsGranted, partner) {
+            if (permsGranted && partner != null) RideService.send(this@MainActivity, RideService.ACTION_ARM)
+        }
+        // A ride takes over the screen whatever page was open.
+        LaunchedEffect(riding) { if (riding) screen = Screen.Home }
         BackHandler(enabled = screen != Screen.Home) {
             screen = if (screen == Screen.Log) Screen.Settings else Screen.Home
         }
@@ -148,21 +169,56 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     phase = phase,
                     route = route,
+                    ride = ride,
+                    partner = partner?.name,
                     autoAnswerIn = secondsUntil(autoAnswerAt, now),
                     permsDeniedBefore = permsDeniedBefore,
                     onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
                     onRing = { PocService.send(this, PocService.ACTION_RING) },
                     onHangUp = { PocService.send(this, PocService.ACTION_HANG_UP) },
+                    onPair = { screen = Screen.Pair },
+                    onStartRide = { RideService.send(this, RideService.ACTION_START_RIDE) },
+                    onHangUpRide = { RideService.send(this, RideService.ACTION_HANG_UP) },
                     onOpenSettings = { screen = Screen.Settings },
                     modifier = body.verticalScroll(rememberScrollState()),
                 )
                 Screen.Settings -> SettingsScreen(
                     prefs = prefs,
                     state = state,
-                    onKeepScreenOnChanged = { applyKeepScreenOn(phase) },
+                    partner = partner?.name,
+                    riding = riding,
+                    onKeepScreenOnChanged = { applyKeepScreenOn(busy) },
+                    onNameChanged = { RideService.send(this, RideService.ACTION_ARM) },
+                    onPair = { screen = Screen.Pair },
+                    onForgetPartner = {
+                        RideService.send(this, RideService.ACTION_FORGET)
+                        partners.clear()
+                        refresh()
+                    },
                     onOpenLog = { screen = Screen.Log },
                     modifier = body.verticalScroll(rememberScrollState()),
                 )
+                Screen.Pair -> {
+                    var confirmed by remember { mutableStateOf(false) }
+                    DisposableEffect(Unit) {
+                        RideService.send(this@MainActivity, RideService.ACTION_PAIR)
+                        onDispose { if (!confirmed) RideService.send(this@MainActivity, RideService.ACTION_PAIR_STOP) }
+                    }
+                    PairScreen(
+                        myId = partners.myDeviceId(),
+                        myName = prefs.myName,
+                        found = found,
+                        missing = state.missing,
+                        onConfirm = {
+                            confirmed = true
+                            RideService.confirmPair(this@MainActivity, it)
+                            partners.set(it)
+                            refresh()
+                            screen = Screen.Home
+                        },
+                        modifier = body.verticalScroll(rememberScrollState()),
+                    )
+                }
                 Screen.Log -> LogScreen(lines, onClear = { PocService.lines.value = emptyList() }, modifier = body)
             }
         }
