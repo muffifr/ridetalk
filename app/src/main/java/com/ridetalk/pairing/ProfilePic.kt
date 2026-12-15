@@ -3,7 +3,12 @@ package com.ridetalk.pairing
 /** The symbol on a rider's profile picture. [Initial] shows the first letter of their name. */
 enum class PicIcon(val code: Char) {
     Initial('0'), Motorcycle('m'), Headset('h'), Bolt('b'), Star('s'), Heart('v'), Flag('f'),
-    Mountain('t'), Music('n'), Face('a'), ThumbUp('u'), Wrench('w'), Pin('p');
+    Mountain('t'), Music('n'), Face('a'), ThumbUp('u'), Wrench('w'), Pin('p'),
+    Helmet('H'), Speedometer('D'), Fuel('F'), Map('M'), Compass('X'), Navigation('N'),
+    Fire('e'), Trophy('z'), Paw('P'), Sun('y'), Moon('o'), Cloud('c'),
+    Snow('S'), Drop('j'), Leaf('l'), Coffee('C'), Gamepad('G'), Rocket('R'),
+    Globe('g'), Shield('d'), Diamond('k'), Bicycle('B'), Car('A'), Camera('Z'),
+    Smile('Y'), Tree('T'), Anchor('r');
 
     companion object {
         fun of(c: Char) = entries.firstOrNull { it.code == c }
