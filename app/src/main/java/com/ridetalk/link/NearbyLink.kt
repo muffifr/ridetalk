@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
+import com.google.android.gms.nearby.connection.BandwidthInfo
 import com.google.android.gms.nearby.connection.ConnectionInfo
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
 import com.google.android.gms.nearby.connection.ConnectionResolution
@@ -228,6 +229,17 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
                 onLog("Link refused (${result.status.statusCode}); retrying")
                 retryLater()
             }
+        }
+
+        /** Nearby moves the link to Wi-Fi when it can; the Test log shows which one carries the voice. */
+        override fun onBandwidthChanged(endpointId: String, info: BandwidthInfo) {
+            val q = when (info.quality) {
+                3 /* BandwidthInfo.Quality.HIGH */ -> "fast (Wi-Fi): lowest delay"
+                2 /* MEDIUM */ -> "medium (Bluetooth): more delay, keep Wi-Fi on"
+                1 /* LOW */ -> "slow (Bluetooth LE): most delay, keep Wi-Fi and Bluetooth on"
+                else -> "unknown"
+            }
+            onLog("Link speed: $q")
         }
 
         override fun onDisconnected(endpointId: String) {

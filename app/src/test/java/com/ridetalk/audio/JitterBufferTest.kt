@@ -167,4 +167,40 @@ class JitterBufferTest {
         assertArrayEquals(frame(5), jb.pop())
         assertArrayEquals(frame(6), jb.pop())
     }
+
+    // ---- winning back delay during pauses ----
+
+    private fun quiet(seq: Int) = ByteArray(640) // silence: a pause between words
+
+    @Test
+    fun burstAfterStall_extraDelaySkippedDuringPause() {
+        val jb = JitterBuffer(targetFrames = 2, maxFrames = 20, windowPops = 4)
+        // A stall, then 12 frames at once: 10 frames more than the cushion. The speaker says a word
+        // (frames 0..5), then pauses (6..11).
+        for (s in 0 until 6) jb.push(s, frame(s))
+        for (s in 6 until 12) jb.push(s, quiet(s))
+        for (s in 0 until 4) assertArrayEquals("speech is never skipped", frame(s), jb.pop())
+        // End of window: frame 4 dropped at once, the rest waits for the pause.
+        assertArrayEquals(frame(5), jb.pop())
+        // The pause is cut short instead of draining one frame every few seconds.
+        jb.pop()
+        assertTrue("delay should be back to the cushion, was ${jb.size}", jb.size <= 2)
+        assertTrue(jb.dropped >= 5)
+    }
+
+    @Test
+    fun continuousSpeech_isNotSkipped() {
+        val jb = JitterBuffer(targetFrames = 2, maxFrames = 20, windowPops = 4)
+        for (s in 0 until 10) jb.push(s, frame(s))
+        val played = (0 until 6).map { jb.pop()[0] - 1 }
+        // only the one stale frame at the window end is dropped
+        assertEquals(listOf(0, 1, 2, 3, 5, 6), played)
+    }
+
+    @Test
+    fun delayMs_usesFrameLength() {
+        val jb = JitterBuffer(targetFrames = 2, frameMs = 10)
+        jb.push(0, frame(0)); jb.push(1, frame(1)); jb.push(2, frame(2))
+        assertEquals(30, jb.delayMs)
+    }
 }

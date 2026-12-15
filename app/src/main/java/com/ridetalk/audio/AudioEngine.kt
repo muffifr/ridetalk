@@ -15,6 +15,8 @@ import com.ridetalk.session.Tone
  * See docs/latency.md for where the delay comes from and the budget.
  *
  * What keeps the delay down:
+ * - **10 ms frames.** Each frame waits for the whole frame to be recorded before it is sent, and
+ *   the buffers further down count in frames, so halving the frame from 20 ms cuts about 30 ms.
  * - **Small device buffers.** The speaker queue is trimmed to [PLAYBACK_START_FRAMES] frames
  *   (setBufferSizeInFrames) and grows one frame only when the phone itself underruns.
  *   A default AudioTrack queue alone is often 80–200 ms.
@@ -22,18 +24,22 @@ import com.ridetalk.session.Tone
  *   threads are not starved and the buffers can stay small.
  * - **Playback paced by the speaker clock.** The playback thread blocks on AudioTrack.write
  *   instead of sleeping 20 ms, so it never drifts and stacks up delay.
- * - **Adaptive jitter buffer** starting at 2 frames (40 ms), shrinking to 1 on a clean link and
- *   growing only when frames actually arrive late (see [JitterBuffer]).
- * - **Raw PCM, 20 ms frames:** no codec delay.
+ * - **Adaptive jitter buffer** starting at 3 frames (30 ms), shrinking to 2 on a clean link and
+ *   growing only when frames actually arrive late. Extra delay left by a burst is skipped during
+ *   the next pause in speech (see [JitterBuffer]).
+ * - **Raw PCM:** no codec delay.
  *
- * Mic frames are 640 bytes (20 ms of 16 kHz mono PCM16) and go to [onFrame] on the capture thread.
+ * Mic frames are [FRAME_BYTES] bytes (10 ms of 16 kHz mono PCM16) and go to [onFrame] on the capture
+ * thread. 20 ms frames from an older RideTalk are still accepted (see [playIncoming]).
  */
 class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
 
     private val jitter = JitterBuffer(
-        targetFrames = 2, minTarget = 1, maxTarget = 6, maxFrames = 10, frameBytes = FRAME_BYTES,
+        targetFrames = 3, minTarget = 2, maxTarget = 12, maxFrames = 20, frameBytes = FRAME_BYTES,
+        // Adapt every 0.5 s; shrink the cushion after 5 s without a late frame.
+        windowPops = 50, calmWindows = 10, frameMs = FRAME_MS,
     )
-    private val gain = AutoGain()
+    private val gain = AutoGain(frameMs = FRAME_MS.toDouble())
 
     @Volatile private var running = false
     private var captureThread: Thread? = null
@@ -51,7 +57,14 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
      * Rough one-way delay added on this phone's receiving side (jitter buffer + speaker queue), ms.
      * Does not include the network, the sender's mic buffer or the Bluetooth headset.
      */
-    val estimatedDelayMs: Int get() = jitter.delayMs + playbackFrames * JitterBuffer.FRAME_MS
+    val estimatedDelayMs: Int get() = jitter.delayMs + playbackFrames * FRAME_MS
+
+    /** Frames thrown away to win back delay. */
+    val dropped: Int get() = jitter.dropped
+
+    /** Times the phone's own speaker queue ran dry (each one grew it by a frame). */
+    @Volatile var speakerUnderruns = 0
+        private set
 
     /** Late-frame underruns so far; a growing number means a choppy link. */
     val underruns: Int get() = jitter.underruns
@@ -77,7 +90,14 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
 
     /** A frame from the partner. Call from the network thread. */
     fun playIncoming(seq: Int, pcm: ByteArray) {
-        if (pcm.size == FRAME_BYTES) jitter.push(seq, pcm)
+        when (pcm.size) {
+            FRAME_BYTES -> jitter.push(seq, pcm)
+            // A partner still on a 20 ms build: play its frame as two 10 ms ones.
+            2 * FRAME_BYTES -> {
+                jitter.push(seq * 2, pcm.copyOfRange(0, FRAME_BYTES))
+                jitter.push(seq * 2 + 1, pcm.copyOfRange(FRAME_BYTES, 2 * FRAME_BYTES))
+            }
+        }
     }
 
     fun playTone(t: Tone) {
@@ -95,7 +115,7 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
         @Suppress("MissingPermission")
         val rec = AudioRecord(
             MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE,
-            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FRAME_BYTES * 2),
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FRAME_BYTES * 4),
         )
         val aec = if (AcousticEchoCanceler.isAvailable()) runCatching {
             AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
@@ -157,6 +177,7 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
                 val u = t.underrunCount
                 if (u > lastUnderruns) {
                     lastUnderruns = u
+                    speakerUnderruns++
                     // The phone itself ran dry: give its queue one more frame, but no more than needed.
                     if (frames < MAX_PLAYBACK_FRAMES) frames = applyQueue(t, frames + 1)
                 }
@@ -169,7 +190,7 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
         }
     }
 
-    /** Trims the speaker queue to [frames] 20 ms frames; returns what the phone actually granted. */
+    /** Trims the speaker queue to [frames] frames; returns what the phone actually granted. */
     private fun applyQueue(t: AudioTrack, frames: Int): Int {
         val samples = frames * FRAME_BYTES / 2
         val granted = runCatching { t.setBufferSizeInFrames(samples) }.getOrDefault(-1)
@@ -197,10 +218,12 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
 
     companion object {
         const val RATE = 16_000
-        const val FRAME_BYTES = 640
-        /** Speaker queue to start with: 2 × 20 ms. */
+        const val FRAME_MS = 10
+        /** 10 ms of 16 kHz mono PCM16. */
+        const val FRAME_BYTES = RATE / 1000 * FRAME_MS * 2
+        /** Speaker queue to start with: 2 × 10 ms. Grows by itself if the phone needs more. */
         const val PLAYBACK_START_FRAMES = 2
         /** Never let the speaker queue grow past this (100 ms). */
-        const val MAX_PLAYBACK_FRAMES = 5
+        const val MAX_PLAYBACK_FRAMES = 10
     }
 }
