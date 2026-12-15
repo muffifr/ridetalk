@@ -38,7 +38,7 @@ gh run download <id> -n ridetalk-debug-apk -D apk   # apk/ is git-ignored
 | 1 Telecom proof of concept (**GATE**) | Code is built. **Waiting for the user's test on both phones** (see below). |
 | 2 Wire protocol (`link/Protocol.kt`) | Done. Tests green. |
 | 3 Ride session state machine (`session/RideSession.kt`) | Done. 23 tests green. |
-| 4 Audio | `JitterBuffer` and `Tones` done and green. **`AudioEngine` not written yet.** |
+| 4 Audio | `JitterBuffer` (adaptive, low latency), `Tones` and `AudioEngine` done. See [docs/latency.md](docs/latency.md). |
 | 5 Nearby link and pairing | `PairingCode` done and green. **`NearbyLink` and `PartnerStore` not written yet.** |
 | 6 Ride service wiring | Not started. |
 | 7 UI and preflight | `preflight()` done and green. **Screens not written yet.** |
@@ -72,7 +72,7 @@ The APK is downloaded to `apk/RideTalk-helmet-test.apk`, and the user has been s
 
 ## Next steps after the gate
 These are in plan order. Read each task's brief in the plan; the Interfaces blocks give the exact names.
-1. **Task 4 `AudioEngine`:** `AudioRecord` with the VOICE_COMMUNICATION source, AEC/NS, and 640-byte frames sent to `onFrame`. The playback thread pops the `JitterBuffer` every 20 ms and mixes in `Tones`.
+1. **Task 4 `AudioEngine`:** done, tuned for low delay. Read [docs/latency.md](docs/latency.md) before writing `NearbyLink`: send audio as per-frame `BYTES` payloads, not a `STREAM`.
 2. **Task 5 `NearbyLink` and `PartnerStore`:**
    - Strategy `P2P_POINT_TO_POINT`, service id `com.ridetalk.intercom`, endpoint info `"deviceId|name"`.
    - `arm()` auto-reconnects with a 2 s backoff.
