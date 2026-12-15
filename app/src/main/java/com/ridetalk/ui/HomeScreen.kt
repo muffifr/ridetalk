@@ -141,7 +141,8 @@ fun HomeScreen(
             else -> {
                 val blocker = startRideBlocker(partner, ride.linkUp, state.missing)
                 MainAction("Start ride", enabled = blocker == null, onClick = onStartRide)
-                Hint(blocker ?: "Both helmets will ring. Answer with your helmet button.")
+                // While the phones look for each other the status card already says so; don't repeat it.
+                if (ride.linkUp || state.missing.isNotEmpty()) Hint(blocker ?: "Both helmets will ring. Answer with your helmet button.")
             }
         }
 
