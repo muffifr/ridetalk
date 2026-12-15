@@ -103,7 +103,7 @@ class ScreenShots {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1600dp-xhdpi-night")
+    @Config(qualifiers = "+night")
     fun settings_dark() = shot("settings_dark") {
         AppFrame("Settings", isHome = false, onBack = {}, onOpenSettings = {}) { inner ->
             SettingsScreen(
