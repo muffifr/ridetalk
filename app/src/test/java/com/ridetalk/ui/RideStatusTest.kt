@@ -37,4 +37,11 @@ class RideStatusTest {
         assertTrue(rideActive(State.Live))
         assertTrue(!rideActive(State.Idle))
     }
+
+    @Test
+    fun partnerRows() {
+        assertEquals("Linked", partnerRowDetail(current = true, linkUp = true))
+        assertEquals("Looking for their phone", partnerRowDetail(current = true, linkUp = false))
+        assertEquals("Tap to connect", partnerRowDetail(current = false, linkUp = true))
+    }
 }

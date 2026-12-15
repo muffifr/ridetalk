@@ -287,6 +287,8 @@ fun SettingRow(
     checked: Boolean? = null,
     enabled: Boolean = true,
     iconContainer: Color? = null,
+    /** Drawn in place of [icon], e.g. a partner's avatar. */
+    leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -300,10 +302,12 @@ fun SettingRow(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).then(click).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
+        if (leading != null) {
+            leading()
+        } else if (icon != null) {
             IconBadge(icon, iconContainer ?: cs.surfaceContainerHigh, iconTint ?: cs.onSurfaceVariant)
         }
-        Column(Modifier.weight(1f).padding(start = if (icon != null) 16.dp else 0.dp, end = 8.dp)) {
+        Column(Modifier.weight(1f).padding(start = if (icon != null || leading != null) 16.dp else 0.dp, end = 8.dp)) {
             val alpha = if (enabled) 1f else 0.5f
             Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface.copy(alpha = alpha))
             if (detail != null) {

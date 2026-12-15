@@ -141,12 +141,13 @@ class RideSession(
             is Msg.Hold -> if (state == State.Live) listOf(Effect.StopAudio, Effect.PlayTone(Tone.OnHold)) else emptyList()
             is Msg.Unhold -> if (state == State.Live) listOf(Effect.StartAudio) else emptyList()
             is Msg.Audio -> emptyList() // played by the caller while Live
+            is Msg.Bye -> emptyList() // about the link, not the ride: RideService handles it
         }
     }
 
     /** A message from a ride this phone isn't in: tell the sender to stop, unless it's already stopping. */
     private fun stale(m: Msg): List<Effect> =
-        if (m is Msg.HangUp || m is Msg.Reject) emptyList() else listOf(Effect.Send(Msg.HangUp(m.rideId)))
+        if (m is Msg.HangUp || m is Msg.Reject || m is Msg.Bye) emptyList() else listOf(Effect.Send(Msg.HangUp(m.rideId)))
 
     private fun rejectLocally(): List<Effect> =
         end(listOf(Effect.CancelTimer(TimerKind.Ring), Effect.Send(Msg.Reject(id())), Effect.Disconnect))

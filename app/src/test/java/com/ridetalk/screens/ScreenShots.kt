@@ -41,6 +41,11 @@ class ScreenShots {
     private val ready = PhoneState(Helmet("Cardo Packtalk", true), true, true, true, true, true)
     private val firstRun = PhoneState(null, false, false, false, false, false)
     private val linked = RideUiState(State.Idle, linkUp = true, partnerName = "Sara")
+    private val saved = listOf(
+        com.ridetalk.pairing.Partner("s", "Sara", com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Heart, com.ridetalk.pairing.PicColor.Pink)),
+        com.ridetalk.pairing.Partner("o", "Omar", com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Motorcycle, com.ridetalk.pairing.PicColor.Blue)),
+        com.ridetalk.pairing.Partner("l", "Lina"),
+    )
 
     private fun shot(name: String, content: @Composable () -> Unit) =
         captureRoboImage("build/outputs/roborazzi/$name.png", RoborazziOptions()) { RideTalkTheme { content() } }
@@ -50,6 +55,7 @@ class ScreenShots {
         AppFrame("RideTalk", isHome = true, onBack = {}, onOpenSettings = {}) { inner ->
             HomeScreen(
                 state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner, partnerPic = partnerPic,
+                partners = if (partner == null) emptyList() else saved, currentId = if (partner == null) null else "s",
                 permsDeniedBefore = false,
                 onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
                 onHangUpRide = {}, onConnect = {}, onDisconnect = {}, onOpenSettings = {}, onOpenHelmetCheck = {},
@@ -102,7 +108,7 @@ class ScreenShots {
     fun settings() = shot("settings") {
         AppFrame("Settings", isHome = false, onBack = {}, onOpenSettings = {}) { inner ->
             SettingsScreen(
-                prefs = AppPrefs(ApplicationProvider.getApplicationContext()), state = ready, partner = "Sara", riding = false,
+                prefs = AppPrefs(ApplicationProvider.getApplicationContext()), state = ready, partners = saved, riding = false,
                 onKeepScreenOnChanged = {}, onNameChanged = {}, onPair = {}, onForgetPartner = {}, onOpenLog = {}, onOpenHelmetCheck = {},
                 modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
             )
@@ -125,7 +131,7 @@ class ScreenShots {
         AppFrame("Settings", isHome = false, onBack = {}, onOpenSettings = {}) { inner ->
             SettingsScreen(
                 prefs = AppPrefs(ApplicationProvider.getApplicationContext()), state = ready.copy(batteryUnrestricted = false),
-                partner = "Sara", riding = false,
+                partners = saved, riding = false,
                 onKeepScreenOnChanged = {}, onNameChanged = {}, onPair = {}, onForgetPartner = {}, onOpenLog = {}, onOpenHelmetCheck = {},
                 modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
             )

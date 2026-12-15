@@ -42,12 +42,12 @@ import com.ridetalk.update.UpdateCard
 fun SettingsScreen(
     prefs: AppPrefs,
     state: PhoneState,
-    partner: String?,
+    partners: List<com.ridetalk.pairing.Partner>,
     riding: Boolean,
     onKeepScreenOnChanged: (Boolean) -> Unit,
     onNameChanged: () -> Unit,
     onPair: () -> Unit,
-    onForgetPartner: () -> Unit,
+    onForgetPartner: (com.ridetalk.pairing.Partner) -> Unit,
     onOpenLog: () -> Unit,
     onOpenHelmetCheck: () -> Unit,
     modifier: Modifier = Modifier,
@@ -70,16 +70,16 @@ fun SettingsScreen(
             onDismiss = { picking = false },
         )
     }
-    var confirmForget by remember { mutableStateOf(false) }
+    var confirmForget by remember { mutableStateOf<com.ridetalk.pairing.Partner?>(null) }
     // The partner's phone learns the new name when the link is set up again.
-    DisposableEffect(Unit) { onDispose { if (partner != null && !riding) onNameChanged() } }
-    if (confirmForget && partner != null) {
+    DisposableEffect(Unit) { onDispose { if (partners.isNotEmpty() && !riding) onNameChanged() } }
+    confirmForget?.let { p ->
         AlertDialog(
-            onDismissRequest = { confirmForget = false },
-            title = { Text("Forget $partner?") },
-            text = { Text("You'll need to pair again before you can ride together.") },
-            confirmButton = { TextButton(onClick = { confirmForget = false; onForgetPartner() }) { Text("Forget") } },
-            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Keep") } },
+            onDismissRequest = { confirmForget = null },
+            title = { Text("Forget ${p.name}?") },
+            text = { Text("You'll need to pair again before you can ride together. Your other partners stay.") },
+            confirmButton = { TextButton(onClick = { confirmForget = null; onForgetPartner(p) }) { Text("Forget") } },
+            dismissButton = { TextButton(onClick = { confirmForget = null }) { Text("Keep") } },
         )
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -115,10 +115,22 @@ fun SettingsScreen(
                 )
             }
             RowDivider(indent = 16.dp)
-            when {
-                partner == null -> SettingRow("Partner", "Not paired yet. Tap to pair with their phone.", RideIcons.LinkOff, onClick = onPair)
-                riding -> SettingRow("Partner", "$partner. You can change partner after this ride.", RideIcons.Link, enabled = false)
-                else -> SettingRow("Partner", "$partner. Tap to forget and pair someone else.", RideIcons.Link, onClick = { confirmForget = true })
+            if (partners.isEmpty()) {
+                SettingRow("Partner", "Not paired yet. Tap to pair with their phone.", RideIcons.LinkOff, onClick = onPair)
+            } else {
+                SettingRow("Pair a new partner", if (riding) "After this ride." else "Your saved partners stay.", RideIcons.Link, enabled = !riding, onClick = onPair)
+            }
+        }
+        if (partners.isNotEmpty()) Section("Saved partners") {
+            partners.forEachIndexed { i, p ->
+                if (i > 0) RowDivider()
+                SettingRow(
+                    p.name,
+                    if (riding) "You can forget partners after this ride." else "Tap to forget",
+                    leading = { Avatar(p.name, 40.dp, pic = p.pic) },
+                    enabled = !riding,
+                    onClick = { confirmForget = p },
+                )
             }
         }
 

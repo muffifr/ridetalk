@@ -80,3 +80,10 @@ fun glanceStrip(s: PhoneState, partner: String?, linkOn: Boolean, linkUp: Boolea
     else Glance("Phone", if (left == 1) "1 to fix" else "$left to fix", StatusKind.Attention)
     return GlanceStrip(helmet, link, phone)
 }
+
+/** The line under a saved partner's name on Home. */
+fun partnerRowDetail(current: Boolean, linkUp: Boolean): String = when {
+    current && linkUp -> "Linked"
+    current -> "Looking for their phone"
+    else -> "Tap to connect"
+}
