@@ -33,6 +33,11 @@ class TelecomGateway(private val context: Context) {
         telecom.addNewIncomingCall(handle, extras)
     }
 
+    /** Answer the ringing ride call from the app, as if the helmet button was pressed. */
+    fun answer() {
+        RideConnectionService.current?.onAnswer()
+    }
+
     fun setActive() {
         RideConnectionService.current?.activate()
     }

@@ -11,18 +11,22 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- home screen: show whether Wi-Fi is on, and offer to lift battery limits so rides keep running in a pocket -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- updates: read version.json and download the new APK from GitHub; then Android's installer asks the user -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="RideTalk"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <!-- Helmet test build: the test screen is the launcher until the real UI lands. -->
         <activity
-            android:name=".debug.PocActivity"
+            android:name=".MainActivity"
             android:exported="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true">
@@ -31,12 +35,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="false"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true" />
 
         <service
             android:name=".telecom.RideConnectionService"
