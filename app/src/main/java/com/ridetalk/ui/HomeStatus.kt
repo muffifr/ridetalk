@@ -99,13 +99,23 @@ fun homeHeadline(
     linkUp: Boolean,
     route: String? = null,
     autoAnswerIn: Int? = null,
+    linkOn: Boolean = true,
 ): Headline {
     val helmet = state.helmet
-    val phoneReady = phase == CallPhase.Idle && state.missing.isEmpty() && helmet?.callAudio == true
+    val helmetOk = helmet?.callAudio == true
+    val phoneReady = phase == CallPhase.Idle && state.missing.isEmpty() && helmetOk
+    // A ride works without a helmet (phone speaker or wired earphones), so only the phone itself must be ready.
+    val canRide = phase == CallPhase.Idle && state.missing.isEmpty() && partner != null
     return when {
-        phoneReady && partner != null && linkUp ->
-            Headline("Ready to ride with $partner", "${helmet!!.name} is connected and the phones are linked.", StatusKind.Ready)
-        phoneReady && partner != null ->
+        canRide && !linkOn ->
+            Headline("Disconnected from $partner", "Tap Connect when you want to ride together.", StatusKind.Busy)
+        canRide && linkUp -> Headline(
+            "Ready to ride with $partner",
+            if (helmetOk) "${helmet!!.name} is connected and the phones are linked."
+            else "The phones are linked. No helmet is connected, so the phone's speaker will be used.",
+            StatusKind.Ready,
+        )
+        canRide ->
             Headline("Looking for $partner's phone", "Open RideTalk on it and keep it close. It links by itself.", StatusKind.Busy)
         phoneReady ->
             Headline("${helmet!!.name} is connected", "Pair with your partner's phone to start riding.", StatusKind.Ready)

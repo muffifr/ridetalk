@@ -12,6 +12,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -99,6 +101,7 @@ fun HomeScreen(
     phase: CallPhase,
     route: String?,
     ride: RideUiState,
+    linkOn: Boolean,
     partner: String?,
     autoAnswerIn: Int?,
     permsDeniedBefore: Boolean,
@@ -107,6 +110,8 @@ fun HomeScreen(
     onPair: () -> Unit,
     onStartRide: () -> Unit,
     onHangUpRide: () -> Unit,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHelmetCheck: () -> Unit,
     modifier: Modifier = Modifier,
@@ -117,13 +122,16 @@ fun HomeScreen(
         Spacer(Modifier.height(4.dp))
         StatusCard(
             rideHeadline(ride.state, partner ?: ride.partnerName ?: "your partner")
-                ?: homeHeadline(phase, state, partner, ride.linkUp, route, autoAnswerIn),
+                ?: homeHeadline(phase, state, partner, ride.linkUp, route, autoAnswerIn, linkOn),
         )
 
         // During a ride (or the helmet test call) the screen is just the status and Hang up.
         when {
             riding -> {
                 MainAction("Hang up", danger = true, onClick = onHangUpRide)
+                OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text("End ride and disconnect")
+                }
                 return@Column
             }
             testCall -> {
@@ -138,11 +146,18 @@ fun HomeScreen(
                     else "Finish the setup below first, then pair with your partner's phone.",
                 )
             }
+            !linkOn -> {
+                MainAction("Connect to $partner", onClick = onConnect)
+                Hint("RideTalk stays disconnected from $partner's phone until you tap Connect.")
+            }
             else -> {
-                val blocker = startRideBlocker(partner, ride.linkUp, state.missing)
+                val blocker = startRideBlocker(partner, linkOn, ride.linkUp)
                 MainAction("Start ride", enabled = blocker == null, onClick = onStartRide)
-                // While the phones look for each other the status card already says so; don't repeat it.
-                if (ride.linkUp || state.missing.isNotEmpty()) Hint(blocker ?: "Both phones join the call straight away, no answering needed.")
+                // When the phones are still looking for each other, the status card already says so.
+                if (blocker == null) {
+                    Hint("Both phones join the call straight away. No helmet? The phone's speaker, or wired earphones, are used.")
+                }
+                TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text("Disconnect from $partner") }
             }
         }
 

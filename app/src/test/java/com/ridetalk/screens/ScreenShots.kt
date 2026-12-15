@@ -46,18 +46,20 @@ class ScreenShots {
         captureRoboImage("build/outputs/roborazzi/$name.png", RoborazziOptions()) { RideTalkTheme { content() } }
 
     @Composable
-    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle) =
+    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true) =
         AppFrame("RideTalk", isHome = true, onBack = {}, onOpenSettings = {}) { inner ->
             HomeScreen(
-                state = state, phase = phase, route = null, ride = ride, partner = partner,
+                state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner,
                 autoAnswerIn = if (phase == CallPhase.Ringing) 7 else null, permsDeniedBefore = false,
                 onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
-                onHangUpRide = {}, onOpenSettings = {}, onOpenHelmetCheck = {},
+                onHangUpRide = {}, onConnect = {}, onDisconnect = {}, onOpenSettings = {}, onOpenHelmetCheck = {},
                 modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
             )
         }
 
     @Test fun home_firstRun() = shot("home_firstRun") { Home(firstRun, RideUiState(), partner = null) }
+
+    @Test fun home_disconnected() = shot("home_disconnected") { Home(ready, RideUiState(State.Idle, false, null), linkOn = false) }
 
     @Test fun home_ready() = shot("home_ready") { Home(ready) }
 

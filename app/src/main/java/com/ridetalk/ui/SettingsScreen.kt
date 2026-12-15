@@ -81,14 +81,6 @@ fun SettingsScreen(
 
         Section("During a ride") {
             SettingRow(
-                "Answer automatically",
-                "If nobody presses the helmet button, the call answers by itself after $AUTO_ANSWER_SECONDS seconds.",
-                checked = autoAnswer,
-            ) {
-                autoAnswer = !autoAnswer
-                prefs.autoAnswer = autoAnswer
-            }
-            SettingRow(
                 "Keep the screen on",
                 "So the Hang up button is always there.",
                 checked = keepOn,
@@ -112,6 +104,14 @@ fun SettingsScreen(
 
         Section("Help") {
             SettingRow("Check your helmet", "Speaker, microphone and a test call", onClick = onOpenHelmetCheck)
+            SettingRow(
+                "Test call answers by itself",
+                "If you don't press the helmet button, the helmet check's test call answers after $AUTO_ANSWER_SECONDS seconds.",
+                checked = autoAnswer,
+            ) {
+                autoAnswer = !autoAnswer
+                prefs.autoAnswer = autoAnswer
+            }
             SettingRow("Test log", "What happened during the last test call, to share if something goes wrong", onClick = onOpenLog)
         }
 

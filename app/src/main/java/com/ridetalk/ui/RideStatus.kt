@@ -16,10 +16,13 @@ fun rideHeadline(state: State, partner: String): Headline? = when (state) {
     State.OnHold -> Headline("Ride on hold", "A phone call is using your helmet. The ride comes back when it ends.", StatusKind.Busy)
 }
 
-/** Why Start ride can't be tapped yet, or null when it can. */
-fun startRideBlocker(partner: String?, linkUp: Boolean, missing: List<Missing>): String? = when {
+/**
+ * Why Start ride can't be tapped yet, or null when it can.
+ * Only the link to the partner matters: no helmet is needed (the phone's speaker or wired earphones are used).
+ */
+fun startRideBlocker(partner: String?, linkOn: Boolean, linkUp: Boolean): String? = when {
     partner == null -> "Pair with your partner's phone first."
-    missing.isNotEmpty() -> "Sort out the list below first."
+    !linkOn -> "Disconnected. Tap Connect to link with $partner's phone again."
     !linkUp -> "Looking for $partner's phone. Open RideTalk on it once and keep it close; it stays ready after that."
     else -> null
 }

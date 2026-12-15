@@ -43,6 +43,17 @@ class HomeHeadlineTest {
     }
 
     @Test
+    fun noHelmet_canStillRide() {
+        val h = homeHeadline(CallPhase.Idle, ready.copy(helmet = null), "Sara", linkUp = true)
+        assertEquals("Ready to ride with Sara", h.title)
+    }
+
+    @Test
+    fun disconnected_saysSo() {
+        assertEquals("Disconnected from Sara", homeHeadline(CallPhase.Idle, ready, "Sara", linkUp = false, linkOn = false).title)
+    }
+
+    @Test
     fun phoneProblem_winsOverPartner() {
         val h = homeHeadline(CallPhase.Idle, ready.copy(bluetoothOn = false), "Sara", linkUp = true)
         assertEquals("Bluetooth is off", h.title)

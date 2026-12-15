@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefs: AppPrefs
     private lateinit var partners: PartnerStore
     private var partner by mutableStateOf<Partner?>(null)
+    private var linkOn by mutableStateOf(true)
     private var phoneState by mutableStateOf<PhoneState?>(null)
     /** Set after the rider answered the permission prompt without allowing everything. */
     private var permsDeniedBefore by mutableStateOf(false)
@@ -67,6 +68,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         prefs = AppPrefs(this)
         partners = PartnerStore(this)
+        linkOn = prefs.linkOn
         if (PocService.lines.value.isEmpty()) {
             PocService.log("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         }
@@ -118,8 +120,8 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(busy) { applyKeepScreenOn(busy) }
         // With a partner, keep the link armed so a ride from either phone rings both helmets.
-        LaunchedEffect(permsGranted, partner) {
-            if (permsGranted && partner != null) RideService.send(this@MainActivity, RideService.ACTION_ARM)
+        LaunchedEffect(permsGranted, partner, linkOn) {
+            if (permsGranted && partner != null && linkOn) RideService.send(this@MainActivity, RideService.ACTION_ARM)
         }
         // A ride or test call takes over the screen whatever page was open.
         LaunchedEffect(busy) { if (busy) screen = Screen.Home }
@@ -150,6 +152,16 @@ class MainActivity : ComponentActivity() {
                     onPair = { screen = Screen.Pair },
                     onStartRide = { RideService.send(this, RideService.ACTION_START_RIDE) },
                     onHangUpRide = { RideService.send(this, RideService.ACTION_HANG_UP) },
+                    linkOn = linkOn,
+                    onConnect = {
+                        prefs.linkOn = true
+                        linkOn = true
+                    },
+                    onDisconnect = {
+                        prefs.linkOn = false
+                        linkOn = false
+                        RideService.send(this, RideService.ACTION_DISCONNECT)
+                    },
                     onOpenSettings = { screen = Screen.Settings },
                     onOpenHelmetCheck = { screen = Screen.HelmetCheck },
                     modifier = body.verticalScroll(rememberScrollState()),
@@ -185,6 +197,8 @@ class MainActivity : ComponentActivity() {
                         error = linkError,
                         onConfirm = {
                             confirmed = true
+                            prefs.linkOn = true
+                            linkOn = true
                             RideService.confirmPair(this@MainActivity, it)
                             partners.set(it)
                             refresh()
