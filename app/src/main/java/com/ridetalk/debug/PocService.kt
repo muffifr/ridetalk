@@ -18,6 +18,7 @@ import android.os.Looper
 import android.telecom.DisconnectCause
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.ridetalk.audio.AutoGain
 import com.ridetalk.telecom.TelecomGateway
 import com.ridetalk.telecom.TelecomListener
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,6 +102,8 @@ class PocService : Service() {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
             val delay = ArrayDeque<ByteArray>()
+            val agc = AutoGain() // volume balancing: a quiet voice is brought up to a clear level
+            var frames = 0
             try {
                 rec.startRecording()
                 track.play()
@@ -109,7 +112,8 @@ class PocService : Service() {
                     val f = ByteArray(frameBytes)
                     if (rec.read(f, 0, frameBytes) <= 0) continue
                     delay.addLast(f)
-                    if (delay.size > 50) track.write(delay.removeFirst(), 0, frameBytes)
+                    if (delay.size > 50) track.write(agc.process(delay.removeFirst()), 0, frameBytes)
+                    if (++frames % 150 == 0) log("Voice boost: %+.1f dB".format(agc.currentGainDb))
                 }
             } catch (e: Exception) {
                 log("Loopback error: $e")
