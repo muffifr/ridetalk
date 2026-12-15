@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
                     route = route,
                     ride = ride,
                     partner = partner?.name,
+                    partnerPic = partner?.pic,
                     permsDeniedBefore = permsDeniedBefore,
                     onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
                     onHangUp = { PocService.send(this, PocService.ACTION_HANG_UP) },

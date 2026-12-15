@@ -120,7 +120,7 @@ fun PairScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Avatar(p.name, 72.dp, ring = LocalStatusColors.current.readyStrong)
+                    Avatar(p.name, 72.dp, ring = LocalStatusColors.current.readyStrong, pic = p.pic)
                     StatusPill("Found ${p.name}", StatusKind.Ready)
                     CodeBoxes(PairingCode.of(myId, p.deviceId))
                     Text(

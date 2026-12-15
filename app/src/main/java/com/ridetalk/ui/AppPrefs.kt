@@ -18,6 +18,11 @@ class AppPrefs(private val context: Context) {
         get() = p.getBoolean("keep_screen_on", true)
         set(v) = p.edit().putBoolean("keep_screen_on", v).apply()
 
+    /** This rider's profile picture (icon and colour), shown here and on the partner's phone. */
+    var myPic: com.ridetalk.pairing.ProfilePic
+        get() = com.ridetalk.pairing.ProfilePic.decode(p.getString("my_pic", null)) ?: com.ridetalk.pairing.ProfilePic()
+        set(v) = p.edit().putString("my_pic", v.encode()).apply()
+
     /** The name the partner's phone shows for this one. Defaults to the phone's own name. */
     var myName: String
         get() = p.getString("my_name", null)?.takeIf { it.isNotBlank() } ?: deviceName()

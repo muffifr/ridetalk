@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ridetalk.R
+import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.service.RideUiState
 import com.ridetalk.update.UpdateBanner
 
@@ -87,13 +88,13 @@ fun SetupList(s: PhoneState, permsDeniedBefore: Boolean, onAskPermissions: () ->
 
 /** The partner's avatar, or the logo before there is a partner; during a call it sits in soft rings. */
 @Composable
-private fun HeroPicture(name: String?, size: Dp, ring: Color?, halo: Color?) {
+private fun HeroPicture(name: String?, pic: ProfilePic?, size: Dp, ring: Color?, halo: Color?) {
     Box(contentAlignment = Alignment.Center) {
         if (halo != null) {
             Box(Modifier.size(size + 64.dp).clip(CircleShape).background(halo.copy(alpha = 0.08f)))
             Box(Modifier.size(size + 32.dp).clip(CircleShape).background(halo.copy(alpha = 0.16f)))
         }
-        if (name != null) Avatar(name, size, ring = ring)
+        if (name != null) Avatar(name, size, ring = ring, pic = pic)
         else Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(size))
     }
 }
@@ -105,6 +106,7 @@ private fun HeroPicture(name: String?, size: Dp, ring: Color?, halo: Color?) {
 @Composable
 private fun RideHero(
     picture: String?,
+    picturePic: ProfilePic?,
     pill: Pill,
     headline: Headline,
     live: Boolean,
@@ -123,6 +125,7 @@ private fun RideHero(
         ) {
             HeroPicture(
                 picture,
+                picturePic,
                 size = if (live) 112.dp else 88.dp,
                 ring = if (picture != null) t.strong else null,
                 halo = if (live) t.strong else null,
@@ -220,6 +223,7 @@ fun HomeScreen(
     ride: RideUiState,
     linkOn: Boolean,
     partner: String?,
+    partnerPic: ProfilePic? = null,
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
     onHangUp: () -> Unit,
@@ -243,6 +247,7 @@ fun HomeScreen(
         Spacer(Modifier.height(4.dp))
         RideHero(
             picture = if (testCall && !riding) null else who,
+            picturePic = partnerPic,
             pill = pill,
             headline = headline,
             live = riding || testCall,

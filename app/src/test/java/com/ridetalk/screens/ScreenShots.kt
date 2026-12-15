@@ -46,10 +46,10 @@ class ScreenShots {
         captureRoboImage("build/outputs/roborazzi/$name.png", RoborazziOptions()) { RideTalkTheme { content() } }
 
     @Composable
-    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true) =
+    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true, partnerPic: com.ridetalk.pairing.ProfilePic? = null) =
         AppFrame("RideTalk", isHome = true, onBack = {}, onOpenSettings = {}) { inner ->
             HomeScreen(
-                state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner,
+                state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner, partnerPic = partnerPic,
                 permsDeniedBefore = false,
                 onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
                 onHangUpRide = {}, onConnect = {}, onDisconnect = {}, onOpenSettings = {}, onOpenHelmetCheck = {},
@@ -140,6 +140,18 @@ class ScreenShots {
 
     @Test
     fun home_lookingForPartner() = shot("home_lookingForPartner") { Home(ready, RideUiState(State.Idle, false, null)) }
+
+    @Test
+    fun pic_picker() = shot("pic_picker") {
+        com.ridetalk.ui.PicPickerDialog(
+            "Ali", com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Motorcycle, com.ridetalk.pairing.PicColor.Blue), {}, {},
+        )
+    }
+
+    @Test
+    fun home_ready_partnerPic() = shot("home_ready_partnerPic") {
+        Home(ready, partnerPic = com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Heart, com.ridetalk.pairing.PicColor.Pink))
+    }
 
     @Test
     fun pair_found() = shot("pair_found") {

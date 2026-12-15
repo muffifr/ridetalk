@@ -1,5 +1,13 @@
 package com.ridetalk.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,6 +56,20 @@ fun SettingsScreen(
     val warn = tone(StatusKind.Attention)
     var keepOn by remember { mutableStateOf(prefs.keepScreenOn) }
     var name by remember { mutableStateOf(prefs.myName) }
+    var pic by remember { mutableStateOf(prefs.myPic) }
+    var picking by remember { mutableStateOf(false) }
+    if (picking) {
+        PicPickerDialog(
+            name = name.ifBlank { "?" },
+            current = pic,
+            onDone = {
+                pic = it
+                prefs.myPic = it
+                picking = false
+            },
+            onDismiss = { picking = false },
+        )
+    }
     var confirmForget by remember { mutableStateOf(false) }
     // The partner's phone learns the new name when the link is set up again.
     DisposableEffect(Unit) { onDispose { if (partner != null && !riding) onNameChanged() } }
@@ -67,7 +89,18 @@ fun SettingsScreen(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(name.ifBlank { "?" }, 48.dp)
+                Box(
+                    Modifier.clip(CircleShape).clickable(onClickLabel = "Change profile picture") { picking = true },
+                    contentAlignment = Alignment.BottomEnd,
+                ) {
+                    Avatar(name.ifBlank { "?" }, 56.dp, pic = pic)
+                    Box(
+                        Modifier.size(22.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
