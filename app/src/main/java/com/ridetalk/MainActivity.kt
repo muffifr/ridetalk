@@ -8,32 +8,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -45,17 +32,18 @@ import com.ridetalk.pairing.PartnerStore
 import com.ridetalk.service.RideService
 import com.ridetalk.ui.PairScreen
 import com.ridetalk.ui.rideActive
+import com.ridetalk.ui.AppFrame
 import com.ridetalk.ui.AppPrefs
 import com.ridetalk.ui.CallPhase
+import com.ridetalk.ui.HelmetCheckScreen
 import com.ridetalk.ui.HomeScreen
 import com.ridetalk.ui.LogScreen
 import com.ridetalk.ui.PhoneState
 import com.ridetalk.ui.RideTalkTheme
 import com.ridetalk.ui.SettingsScreen
-import com.ridetalk.ui.secondsUntil
 import kotlinx.coroutines.delay
 
-private enum class Screen(val title: String) { Home("RideTalk"), Settings("Settings"), Log("Test log"), Pair("Pair with partner") }
+private enum class Screen(val title: String) { Home("RideTalk"), Settings("Settings"), Log("Test log"), Pair("Pair with partner"), HelmetCheck("Helmet check") }
 
 class MainActivity : ComponentActivity() {
 
@@ -97,7 +85,6 @@ class MainActivity : ComponentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun App() {
         var screen by rememberSaveable { mutableStateOf(Screen.Home) }
@@ -110,14 +97,6 @@ class MainActivity : ComponentActivity() {
         val riding = rideActive(ride.state)
         val busy = riding || phase != CallPhase.Idle
         val permsGranted = phoneState?.permsGranted == true
-        val autoAnswerAt by PocService.autoAnswerAt.collectAsStateWithLifecycle()
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(autoAnswerAt) {
-            while (autoAnswerAt != null) {
-                now = System.currentTimeMillis()
-                delay(250)
-            }
-        }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
 
         // Helmet, radios and permissions can change at any moment (headset switched off, Bluetooth toggled...).
@@ -134,38 +113,20 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(permsGranted, partner, linkOn) {
             if (permsGranted && partner != null && linkOn) RideService.send(this@MainActivity, RideService.ACTION_ARM)
         }
-        // A ride takes over the screen whatever page was open.
-        LaunchedEffect(riding) { if (riding) screen = Screen.Home }
-        BackHandler(enabled = screen != Screen.Home) {
+        // A ride or test call takes over the screen whatever page was open.
+        LaunchedEffect(busy) { if (busy) screen = Screen.Home }
+        fun back() {
             screen = if (screen == Screen.Log) Screen.Settings else Screen.Home
         }
+        BackHandler(enabled = screen != Screen.Home) { back() }
 
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(screen.title) },
-                    navigationIcon = {
-                        if (screen != Screen.Home) {
-                            IconButton(onClick = {
-                                screen = if (screen == Screen.Log) Screen.Settings else Screen.Home
-                            }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                        } else {
-                            Image(
-                                painterResource(R.drawable.ic_logo),
-                                contentDescription = null,
-                                modifier = Modifier.padding(start = 12.dp, end = 4.dp).size(36.dp),
-                            )
-                        }
-                    },
-                    actions = {
-                        if (screen == Screen.Home) IconButton(onClick = { screen = Screen.Settings }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
-                        }
-                    },
-                )
-            },
+        AppFrame(
+            title = screen.title,
+            isHome = screen == Screen.Home,
+            onBack = { back() },
+            onOpenSettings = { screen = Screen.Settings },
         ) { inner ->
-            val state = phoneState ?: return@Scaffold
+            val state = phoneState ?: return@AppFrame
             val body = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp)
             when (screen) {
                 Screen.Home -> HomeScreen(
@@ -174,10 +135,8 @@ class MainActivity : ComponentActivity() {
                     route = route,
                     ride = ride,
                     partner = partner?.name,
-                    autoAnswerIn = secondsUntil(autoAnswerAt, now),
                     permsDeniedBefore = permsDeniedBefore,
                     onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
-                    onRing = { PocService.send(this, PocService.ACTION_RING) },
                     onHangUp = { PocService.send(this, PocService.ACTION_HANG_UP) },
                     onPair = { screen = Screen.Pair },
                     onStartRide = { RideService.send(this, RideService.ACTION_START_RIDE) },
@@ -193,6 +152,7 @@ class MainActivity : ComponentActivity() {
                         RideService.send(this, RideService.ACTION_DISCONNECT)
                     },
                     onOpenSettings = { screen = Screen.Settings },
+                    onOpenHelmetCheck = { screen = Screen.HelmetCheck },
                     modifier = body.verticalScroll(rememberScrollState()),
                 )
                 Screen.Settings -> SettingsScreen(
@@ -209,6 +169,7 @@ class MainActivity : ComponentActivity() {
                         refresh()
                     },
                     onOpenLog = { screen = Screen.Log },
+                    onOpenHelmetCheck = { screen = Screen.HelmetCheck },
                     modifier = body.verticalScroll(rememberScrollState()),
                 )
                 Screen.Pair -> {
@@ -235,6 +196,12 @@ class MainActivity : ComponentActivity() {
                         modifier = body.verticalScroll(rememberScrollState()),
                     )
                 }
+                Screen.HelmetCheck -> HelmetCheckScreen(
+                    canTest = state.permsGranted,
+                    callIdle = !busy,
+                    onStartCall = { PocService.send(this, PocService.ACTION_START) },
+                    modifier = body.verticalScroll(rememberScrollState()),
+                )
                 Screen.Log -> LogScreen(lines, onClear = { PocService.lines.value = emptyList() }, modifier = body)
             }
         }

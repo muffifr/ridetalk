@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
+import com.ridetalk.ui.Section
+import com.ridetalk.ui.SectionPadding
 
 private sealed interface UpdState {
     data object Idle : UpdState
@@ -96,10 +97,9 @@ fun UpdateCard(modifier: Modifier = Modifier) {
         onPauseOrDispose { }
     }
 
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Updates", style = MaterialTheme.typography.titleMedium)
-            Text("This is RideTalk ${updater.installedVersion}.", style = MaterialTheme.typography.bodySmall)
+    Section("Updates", modifier) {
+        Column(SectionPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("This is RideTalk ${updater.installedVersion}.", style = MaterialTheme.typography.bodyMedium)
 
             when (val s = state) {
                 UpdState.Idle -> Button(onClick = { check(false) }) { Text("Check for updates") }
@@ -141,7 +141,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                     auto = it
                     prefs.edit().putBoolean(KEY_AUTO, it).apply()
                 })
-                Text("Check for updates when RideTalk opens", style = MaterialTheme.typography.bodySmall)
+                Text("Check for updates when RideTalk opens", style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

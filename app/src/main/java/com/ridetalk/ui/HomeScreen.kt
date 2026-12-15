@@ -1,269 +1,214 @@
 package com.ridetalk.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.ridetalk.checks.HelmetChecks
-import com.ridetalk.checks.MicResult
-import com.ridetalk.checks.MicVerdict
+import com.ridetalk.R
 import com.ridetalk.service.RideUiState
 import com.ridetalk.update.UpdateBanner
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
-/** Ready-to-ride checklist. Hidden rows would hide problems, so every row is always shown. */
+/**
+ * What's left to set up on this phone. Only problems are listed, each a full-width row you tap to fix;
+ * when nothing is left the list is gone (the glance tiles already say "Ready").
+ */
 @Composable
-fun ReadyList(s: PhoneState, permsDeniedBefore: Boolean, onAskPermissions: () -> Unit) {
+fun SetupList(s: PhoneState, permsDeniedBefore: Boolean, onAskPermissions: () -> Unit) {
     val c = LocalContext.current
-    Section("Ready to ride") {
-        CheckRow(
-            ok = s.bluetoothOn, title = "Bluetooth",
-            detail = if (s.bluetoothOn) "On" else "Off. Your helmet needs it.",
-            fixLabel = "Turn on", onFix = { PhoneSettings.bluetooth(c) },
-        )
-        CheckRow(
-            ok = s.helmet?.callAudio == true, title = "Helmet headset",
-            detail = when {
-                s.helmet == null -> "Not connected. Turn the headset on, or pair it first."
-                !s.helmet.callAudio -> "${s.helmet.name}: music only. Allow calls for it in Bluetooth settings."
-                else -> "${s.helmet.name}"
-            },
-            fixLabel = "Bluetooth settings", onFix = { PhoneSettings.bluetooth(c) },
-        )
-        CheckRow(
-            ok = s.permsGranted, title = "Permissions",
-            detail = if (s.permsGranted) "Microphone, nearby devices, phone and notifications allowed" else "Microphone, nearby devices, phone and notifications are needed",
-            fixLabel = if (permsDeniedBefore) "Open settings" else "Allow",
-            onFix = { if (permsDeniedBefore) PhoneSettings.appDetails(c) else onAskPermissions() },
-        )
-        CheckRow(
-            ok = s.wifiOn, title = "Wi-Fi",
-            detail = if (s.wifiOn) "On (no network needed)" else "Off. It links the two phones; no network is needed.",
-            fixLabel = "Turn on", onFix = { PhoneSettings.wifi(c) },
-        )
-        CheckRow(
-            ok = s.locationOn, title = "Location",
-            detail = if (s.locationOn) "On" else "Off. Android needs it to find the other phone nearby.",
-            fixLabel = "Turn on", onFix = { PhoneSettings.location(c) },
-        )
-        CheckRow(
-            ok = s.batteryUnrestricted, title = "Runs with the screen off",
-            detail = if (s.batteryUnrestricted) "Battery use is unrestricted" else "Android may stop RideTalk in your pocket",
-            fixLabel = "Allow", onFix = { PhoneSettings.battery(c) },
-        )
+    val left = setupLeft(s)
+    if (left.isEmpty()) return
+    val t = tone(StatusKind.Attention)
+    @Composable
+    fun Fix(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) =
+        SettingRow(title, detail, icon, iconTint = t.strong, iconContainer = t.container, onClick = onClick)
+
+    Section(if (left.size == 1) "1 thing to set up" else "${left.size} things to set up") {
+        left.forEachIndexed { i, item ->
+            if (i > 0) RowDivider()
+            when (item) {
+                Setup.Bluetooth -> Fix("Turn on Bluetooth", "Your helmet needs it.", RideIcons.Bluetooth) { PhoneSettings.bluetooth(c) }
+                Setup.Helmet -> Fix(
+                    if (s.helmet == null) "Connect your helmet" else "Allow calls on ${s.helmet.name}",
+                    if (s.helmet == null) "Turn the headset on. If it's new, pair it in Bluetooth settings first."
+                    else "It's connected for music only. Turn on Calls for it in Bluetooth settings.",
+                    RideIcons.Headset,
+                ) { PhoneSettings.bluetooth(c) }
+                Setup.Permissions -> Fix(
+                    "Allow permissions",
+                    "Microphone, nearby devices, phone and notifications." + if (permsDeniedBefore) " Opens app settings." else "",
+                    Icons.Filled.Lock,
+                ) { if (permsDeniedBefore) PhoneSettings.appDetails(c) else onAskPermissions() }
+                Setup.Wifi -> Fix("Turn on Wi-Fi", "It links the two phones. No network or internet is needed.", RideIcons.Wifi) {
+                    PhoneSettings.wifi(c)
+                }
+                Setup.Location -> Fix("Turn on Location", "Android needs it to find the other phone nearby.", Icons.Filled.LocationOn) {
+                    PhoneSettings.location(c)
+                }
+                Setup.Battery -> Fix("Let RideTalk run in your pocket", "Without this, Android may stop it when the screen is off.", RideIcons.Battery) {
+                    PhoneSettings.battery(c)
+                }
+            }
+        }
     }
 }
 
-private sealed interface SpeakerState {
-    data object Idle : SpeakerState
-    data object Playing : SpeakerState
-    data class Asking(val helmet: Boolean) : SpeakerState
-    data object Heard : SpeakerState
-    data class NotHeard(val helmet: Boolean) : SpeakerState
-    data class Failed(val message: String) : SpeakerState
-}
-
-private sealed interface MicState {
-    data object Idle : MicState
-    data object Listening : MicState
-    data object PlayingBack : MicState
-    data class Done(val result: MicResult) : MicState
-    data class Failed(val message: String) : MicState
-}
-
-/** Speaker check, mic check and the full helmet call test, in the order a rider should try them. */
+/** The partner's avatar, or the logo before there is a partner; during a call it sits in soft rings. */
 @Composable
-fun HelmetTests(
-    canTest: Boolean,
-    callIdle: Boolean,
-    onRing: () -> Unit,
+private fun HeroPicture(name: String?, size: Dp, ring: Color?, halo: Color?) {
+    Box(contentAlignment = Alignment.Center) {
+        if (halo != null) {
+            Box(Modifier.size(size + 64.dp).clip(CircleShape).background(halo.copy(alpha = 0.08f)))
+            Box(Modifier.size(size + 32.dp).clip(CircleShape).background(halo.copy(alpha = 0.16f)))
+        }
+        if (name != null) Avatar(name, size, ring = ring)
+        else Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(size))
+    }
+}
+
+/**
+ * The ride panel at the top of Home: who you ride with, one pill and one sentence on where things stand,
+ * and the one action. Modelled on a phone app's call screen and Zello's single talk button.
+ */
+@Composable
+private fun RideHero(
+    picture: String?,
+    pill: Pill,
+    headline: Headline,
+    live: Boolean,
+    actions: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val checks = remember { HelmetChecks(context.applicationContext) }
-    val scope = rememberCoroutineScope()
-    var speaker by remember { mutableStateOf<SpeakerState>(SpeakerState.Idle) }
-    var mic by remember { mutableStateOf<MicState>(MicState.Idle) }
-    var level by remember { mutableFloatStateOf(0f) }
-    val busy = speaker == SpeakerState.Playing || mic == MicState.Listening || mic == MicState.PlayingBack
-    val enabled = canTest && callIdle && !busy
-
-    Section("Test your helmet") {
-        if (!canTest) Text("Allow the permissions above to run the tests.", style = MaterialTheme.typography.bodySmall)
-        if (!callIdle) Text("Tests are paused while the helmet call is on.", style = MaterialTheme.typography.bodySmall)
-
-        // 1. Speaker
-        Text("1. Speaker", style = MaterialTheme.typography.titleSmall)
-        when (val s = speaker) {
-            SpeakerState.Idle -> Text("Plays three chimes in the helmet.", style = MaterialTheme.typography.bodySmall)
-            SpeakerState.Playing -> Text("Playing… listen in the helmet.")
-            is SpeakerState.Asking -> {
-                Text(if (s.helmet) "Did you hear three chimes in the helmet?" else "No helmet call link was found, so the chimes played on the phone. Did you hear them?")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { speaker = SpeakerState.Heard }) { Text("Yes") }
-                    OutlinedButton(onClick = { speaker = SpeakerState.NotHeard(s.helmet) }) { Text("No") }
-                }
-            }
-            SpeakerState.Heard -> Text("Speaker works.", color = LocalStatusColors.current.tick)
-            is SpeakerState.NotHeard -> Text(
-                if (s.helmet) "Turn up the helmet volume (use the headset's own volume buttons) and try again. If it's still silent, switch the headset off and on."
-                else "Turn on your helmet headset and check it shows as connected for calls, then try again.",
-                color = MaterialTheme.colorScheme.error,
+    val t = tone(pill.kind)
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = if (live) 32.dp else 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            HeroPicture(
+                picture,
+                size = if (live) 112.dp else 88.dp,
+                ring = if (picture != null) t.strong else null,
+                halo = if (live) t.strong else null,
             )
-            is SpeakerState.Failed -> Text(s.message, color = MaterialTheme.colorScheme.error)
-        }
-        if (speaker !is SpeakerState.Asking) {
-            OutlinedButton(enabled = enabled, onClick = {
-                speaker = SpeakerState.Playing
-                scope.launch {
-                    speaker = try {
-                        SpeakerState.Asking(checks.speakerCheck())
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        SpeakerState.Failed("Couldn't play the chimes: ${e.message ?: e.javaClass.simpleName}")
-                    }
-                }
-            }) { Text(if (speaker == SpeakerState.Idle) "Play chimes" else "Play again") }
-        }
-
-        HorizontalDivider()
-
-        // 2. Mic
-        Text("2. Microphone", style = MaterialTheme.typography.titleSmall)
-        when (val m = mic) {
-            MicState.Idle -> Text("Say a sentence for 4 seconds. You'll then hear it back.", style = MaterialTheme.typography.bodySmall)
-            MicState.Listening -> {
-                Text("Listening… say something, like \"Testing, one, two, three\".")
-                LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth().height(12.dp))
-            }
-            MicState.PlayingBack -> Text("Playing it back… this is how your partner will hear you.")
-            is MicState.Done -> {
-                val r = m.result
+            StatusPill(pill.label, pill.kind)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    micAdvice(r.verdict),
-                    color = if (r.verdict == MicVerdict.Good) LocalStatusColors.current.tick else MaterialTheme.colorScheme.error,
+                    headline.title,
+                    style = if (live) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    if (r.usedHelmet) "Used the helmet mic." else "Used the phone's mic: no helmet call link was found.",
-                    style = MaterialTheme.typography.bodySmall,
+                    headline.detail,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            is MicState.Failed -> Text(m.message, color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(4.dp))
+            actions()
         }
-        OutlinedButton(enabled = enabled, onClick = {
-            mic = MicState.Listening
-            scope.launch {
-                mic = try {
-                    MicState.Done(checks.micCheck(onLevel = { level = it }, onPlayback = { mic = MicState.PlayingBack }))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    MicState.Failed("Couldn't test the mic: ${e.message ?: e.javaClass.simpleName}")
+    }
+}
+
+@Composable
+private fun Hint(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    textAlign = TextAlign.Center,
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+)
+
+/**
+ * Helmet, partner link and phone, side by side, like a headset app's device status.
+ * On narrow screens (or with very large text) the three would squeeze their words, so they stack as rows.
+ */
+@Composable
+private fun GlanceRow(g: GlanceStrip) {
+    val items = listOf(
+        RideIcons.Headset to g.helmet,
+        (if (g.partner.kind == null) RideIcons.LinkOff else RideIcons.Link) to g.partner,
+        RideIcons.Smartphone to g.phone,
+    )
+    val scale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth / scale >= 340.dp) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((icon, it) in items) GlanceTile(icon, it.label, it.value, it.kind, Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            Section(null) {
+                items.forEachIndexed { i, (icon, it) ->
+                    if (i > 0) RowDivider()
+                    val t = it.kind?.let { k -> tone(k) }
+                    SettingRow(
+                        it.label, it.value, icon,
+                        iconTint = t?.strong, iconContainer = t?.container,
+                    )
                 }
             }
-        }) { Text(if (mic == MicState.Idle) "Start mic check" else "Check again") }
+        }
+    }
+}
 
-        HorizontalDivider()
-
-        // 3. Full call
-        Text("3. Helmet call", style = MaterialTheme.typography.titleSmall)
+/** Where the sound goes during a ride: a quiet line under Hang up. */
+@Composable
+private fun AudioLine(state: PhoneState) {
+    val helmet = state.helmet?.takeIf { it.callAudio }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 32.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            if (helmet != null) RideIcons.Headset else RideIcons.VolumeUp,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
         Text(
-            "RideTalk rings your helmet like a phone call in 5 seconds. Lock the screen, answer with the helmet button " +
-                "(or let it answer by itself, if that's on in Settings), and you'll hear your own voice a second later. " +
-                "Hang up with the helmet button.",
-            style = MaterialTheme.typography.bodySmall,
+            if (helmet != null) "  Sound on ${helmet.name}" else "  Sound on the phone",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(enabled = canTest && callIdle && !busy, onClick = onRing) { Text("Ring my helmet") }
-    }
-}
-
-private fun micAdvice(v: MicVerdict) = when (v) {
-    MicVerdict.NothingHeard -> "No voice was picked up. Check the helmet mic is plugged in and close to your mouth."
-    MicVerdict.TooQuiet -> "Your voice was quiet. Move the mic closer to your mouth. RideTalk boosts quiet voices, but closer is clearer."
-    MicVerdict.Good -> "Sounds good. Your partner will hear you clearly."
-    MicVerdict.TooLoud -> "Very loud: it may crackle. Move the mic a little away from your mouth."
-}
-
-/** Big Hang up button shown while the helmet is ringing or a call is live. */
-@Composable
-fun CallControls(onHangUp: () -> Unit) {
-    Button(
-        onClick = onHangUp,
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-        modifier = Modifier.fillMaxWidth().height(64.dp),
-    ) { Text("Hang up", style = MaterialTheme.typography.titleLarge) }
-}
-
-/** Partner, link and the Start ride button. */
-@Composable
-fun RideSection(
-    partner: String?,
-    ride: RideUiState,
-    linkOn: Boolean,
-    onPair: () -> Unit,
-    onStartRide: () -> Unit,
-    onConnect: () -> Unit,
-    onDisconnect: () -> Unit,
-) {
-    Section("Ride") {
-        if (partner == null) {
-            Text(
-                "Pair with your partner's phone once. Both of you open RideTalk, tap Pair, and check you see the same code.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(onClick = onPair, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Pair with partner") }
-            return@Section
-        }
-        CheckRow(
-            ok = linkOn && ride.linkUp,
-            title = partner,
-            detail = when {
-                !linkOn -> "Disconnected"
-                ride.linkUp -> "Phones linked"
-                else -> "Looking for their phone…"
-            },
-            fixLabel = if (linkOn) null else "Connect",
-            onFix = onConnect,
-        )
-        if (!rideActive(ride.state)) {
-            val blocker = startRideBlocker(partner, linkOn, ride.linkUp)
-            Button(
-                onClick = onStartRide,
-                enabled = blocker == null,
-                modifier = Modifier.fillMaxWidth().height(64.dp),
-            ) { Text("Start ride", style = MaterialTheme.typography.titleLarge) }
-            Text(
-                blocker ?: "Both phones join the call straight away. No helmet? The phone's speaker, or wired earphones, are used.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (linkOn) {
-            OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
-                Text(if (rideActive(ride.state)) "End ride and disconnect" else "Disconnect")
-            }
-        }
     }
 }
 
@@ -275,10 +220,8 @@ fun HomeScreen(
     ride: RideUiState,
     linkOn: Boolean,
     partner: String?,
-    autoAnswerIn: Int?,
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
-    onRing: () -> Unit,
     onHangUp: () -> Unit,
     onPair: () -> Unit,
     onStartRide: () -> Unit,
@@ -286,19 +229,67 @@ fun HomeScreen(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenHelmetCheck: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val riding = rideActive(ride.state)
+    val testCall = phase != CallPhase.Idle
+    val who = partner ?: ride.partnerName
+    val headline = rideHeadline(ride.state, who ?: "your partner")
+        ?: homeHeadline(phase, state, partner, ride.linkUp, route, linkOn = linkOn)
+    val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp)
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        StatusCard(
-            rideHeadline(ride.state, partner ?: ride.partnerName ?: "your partner")
-                ?: headline(phase, state.helmet, state.missing, route, autoAnswerIn),
-        )
-        if (riding) CallControls(onHangUpRide) else if (phase != CallPhase.Idle) CallControls(onHangUp)
-        RideSection(partner, ride, linkOn, onPair, onStartRide, onConnect, onDisconnect)
+        Spacer(Modifier.height(4.dp))
+        RideHero(
+            picture = if (testCall && !riding) null else who,
+            pill = pill,
+            headline = headline,
+            live = riding || testCall,
+        ) {
+            // During a ride (or the helmet test call) the screen is just the status and Hang up.
+            when {
+                riding -> {
+                    BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUpRide, danger = true)
+                    AudioLine(state)
+                    OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text("End ride and disconnect")
+                    }
+                }
+                testCall -> BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUp, danger = true)
+                partner == null -> {
+                    val ready = state.missing.isEmpty()
+                    BigActionButton("Pair with partner", RideIcons.Link, onClick = onPair, enabled = ready)
+                    Hint(
+                        if (ready) "Do this once. You both tap Pair and check that you see the same code."
+                        else "Finish the setup below first, then pair with your partner's phone.",
+                    )
+                }
+                !linkOn -> BigActionButton("Connect to $partner", RideIcons.Link, onClick = onConnect)
+                else -> {
+                    val blocker = startRideBlocker(partner, linkOn, ride.linkUp)
+                    BigActionButton("Start ride", RideIcons.Motorcycle, onClick = onStartRide, enabled = blocker == null)
+                    TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Disconnect from $partner")
+                    }
+                }
+            }
+        }
+        if (riding || testCall) return@Column
+
         UpdateBanner(onOpenSettings)
-        ReadyList(state, permsDeniedBefore, onAskPermissions)
-        HelmetTests(canTest = state.permsGranted, callIdle = phase == CallPhase.Idle && !riding, onRing = onRing)
+        GlanceRow(glanceStrip(state, partner, linkOn, ride.linkUp))
+        SetupList(state, permsDeniedBefore, onAskPermissions)
+        Section(null) {
+            SettingRow(
+                "Check your helmet",
+                "Speaker, microphone and a test call.",
+                icon = RideIcons.Headset,
+                iconTint = MaterialTheme.colorScheme.primary,
+                iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                onClick = onOpenHelmetCheck,
+            )
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

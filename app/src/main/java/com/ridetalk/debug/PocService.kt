@@ -15,14 +15,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.telecom.DisconnectCause
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.ridetalk.audio.AutoGain
-import com.ridetalk.telecom.TelecomGateway
-import com.ridetalk.telecom.TelecomListener
-import com.ridetalk.ui.AUTO_ANSWER_SECONDS
-import com.ridetalk.ui.AppPrefs
+import com.ridetalk.service.HelmetRoute
+import com.ridetalk.service.RealCallWatcher
 import com.ridetalk.ui.CallPhase
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
@@ -30,13 +27,15 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Helmet test (proof of concept). Rings this phone's helmet after 5 s; once answered,
- * plays your own voice back 1 s late so you can hear whether the helmet mic and speaker are used.
+ * Helmet test. Joins the helmet's call audio straight away, the same way a ride does (no ringing,
+ * nothing to answer), and plays your own voice back 1 s late so you can hear whether the helmet mic
+ * and speaker are used. A real phone call ends the test.
  */
 class PocService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
-    private lateinit var telecom: TelecomGateway
+    private lateinit var route: HelmetRoute
+    private lateinit var calls: RealCallWatcher
     @Volatile private var looping = false
     private var loopThread: Thread? = null
 
@@ -44,18 +43,19 @@ class PocService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        telecom = TelecomGateway(this)
-        telecom.registerAccount()
+        route = HelmetRoute(this, ::log)
+        calls = RealCallWatcher(
+            this,
+            onRinging = { log("A phone call came in: test ended"); finish() },
+            onOffHook = { log("A phone call is using the helmet: test ended"); finish() },
+            onIdle = {},
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground() // every startForegroundService call must be followed by this
         when (intent?.action) {
-            ACTION_RING -> {
-                log("Ringing in 5 s - lock the screen now")
-                phase.value = CallPhase.RingingSoon
-                main.postDelayed(::ring, 5_000)
-            }
+            ACTION_START -> start()
             ACTION_HANG_UP -> {
                 log("Hang up pressed in app")
                 finish()
@@ -64,34 +64,14 @@ class PocService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun ring() {
-        log("Can ring now: ${telecom.canRing()}")
-        phase.value = CallPhase.Ringing
-        if (AppPrefs(this).autoAnswer) {
-            autoAnswerAt.value = System.currentTimeMillis() + AUTO_ANSWER_SECONDS * 1000L
-            main.postDelayed(::autoAnswer, AUTO_ANSWER_SECONDS * 1000L)
-        }
-        telecom.showIncomingRide("Helmet test", object : TelecomListener {
-            override fun onAnswer() {
-                log("ANSWERED (onAnswer)")
-                autoAnswerAt.value = null
-                phase.value = CallPhase.Talking
-                telecom.setActive()
-                startLoopback()
-            }
-            override fun onReject() { log("REJECTED (onReject)"); finish() }
-            override fun onHangUp() { log("HUNG UP (onDisconnect)"); finish() }
-            override fun onHold() { log("HOLD"); phase.value = CallPhase.OnHold }
-            override fun onUnhold() { log("UNHOLD"); phase.value = CallPhase.Talking }
-            override fun onAudioRoute(route: String) { log("Audio route: $route"); audioRoute.value = route }
-        })
-    }
-
-    /** Nobody pressed the helmet button in time: answer for them. */
-    private fun autoAnswer() {
-        if (phase.value != CallPhase.Ringing) return
-        log("AUTO-ANSWERED after $AUTO_ANSWER_SECONDS s")
-        telecom.answer()
+    private fun start() {
+        if (phase.value != CallPhase.Idle) return
+        log("Test call: joining the helmet's call audio")
+        route.start()
+        audioRoute.value = route.current
+        phase.value = CallPhase.Talking
+        calls.start()
+        startLoopback()
     }
 
     private fun startLoopback() {
@@ -146,12 +126,12 @@ class PocService : Service() {
         looping = false
         loopThread = null
         main.removeCallbacksAndMessages(null)
-        telecom.disconnect(DisconnectCause.LOCAL)
+        calls.stop()
+        route.stop()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
         phase.value = CallPhase.Idle
         audioRoute.value = null
-        autoAnswerAt.value = null
         log("Test finished")
     }
 
@@ -170,17 +150,15 @@ class PocService : Service() {
     }
 
     companion object {
-        const val ACTION_RING = "com.ridetalk.poc.RING"
+        const val ACTION_START = "com.ridetalk.poc.START"
         const val ACTION_HANG_UP = "com.ridetalk.poc.HANG_UP"
         private const val CHANNEL = "poc"
 
         val lines = MutableStateFlow<List<String>>(emptyList())
         /** Where the helmet call is, for the home screen. */
         val phase = MutableStateFlow(CallPhase.Idle)
-        /** Telecom's latest audio route name while a call is up (e.g. "BLUETOOTH"). */
+        /** Where the test call's sound goes while it is up (e.g. "BLUETOOTH"), or null. */
         val audioRoute = MutableStateFlow<String?>(null)
-        /** When the ringing call will answer by itself (epoch ms), or null. */
-        val autoAnswerAt = MutableStateFlow<Long?>(null)
         private val time = SimpleDateFormat("HH:mm:ss", Locale.US)
 
         fun log(line: String) {

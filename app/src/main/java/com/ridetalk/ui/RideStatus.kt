@@ -29,3 +29,54 @@ fun startRideBlocker(partner: String?, linkOn: Boolean, linkUp: Boolean): String
 
 /** True while a ride is ringing, live, reconnecting or on hold. */
 fun rideActive(state: State) = state != State.Idle && state != State.Ended
+
+/** The short label in the pill above the home screen's headline. */
+data class Pill(val label: String, val kind: StatusKind)
+
+/** One word or two for where things stand, so the hero reads before its sentence does. */
+fun heroPill(
+    rideState: State,
+    phase: CallPhase,
+    headlineKind: StatusKind,
+    partner: String?,
+    linkOn: Boolean,
+    linkUp: Boolean,
+): Pill = when (rideState) {
+    State.Live -> Pill("On the call", StatusKind.Ready)
+    State.Reconnecting -> Pill("Reconnecting", StatusKind.Attention)
+    State.Ringing, State.WaitingForPartner -> Pill("Connecting", StatusKind.Busy)
+    State.OnHold -> Pill("On hold", StatusKind.Busy)
+    State.Idle, State.Ended -> when (phase) {
+        CallPhase.Talking -> Pill("Test call live", StatusKind.Ready)
+        CallPhase.Idle -> when {
+            headlineKind == StatusKind.Attention -> Pill("Needs you", StatusKind.Attention)
+            partner == null -> Pill("Not paired", headlineKind)
+            !linkOn -> Pill("Disconnected", StatusKind.Busy)
+            linkUp -> Pill("Linked", StatusKind.Ready)
+            else -> Pill("Searching", StatusKind.Busy)
+        }
+    }
+}
+
+/** What the home screen's three glance tiles show. A null kind is neutral (nothing wrong, nothing on). */
+data class Glance(val label: String, val value: String, val kind: StatusKind?)
+
+data class GlanceStrip(val helmet: Glance, val partner: Glance, val phone: Glance)
+
+fun glanceStrip(s: PhoneState, partner: String?, linkOn: Boolean, linkUp: Boolean): GlanceStrip {
+    val helmet = when {
+        s.helmet == null -> Glance("Helmet", "Not connected", StatusKind.Busy)
+        !s.helmet.callAudio -> Glance("Helmet", "Music only", StatusKind.Attention)
+        else -> Glance("Helmet", s.helmet.name, StatusKind.Ready)
+    }
+    val link = when {
+        partner == null -> Glance("Partner", "Not paired", null)
+        !linkOn -> Glance(partner, "Off", null)
+        linkUp -> Glance(partner, "Linked", StatusKind.Ready)
+        else -> Glance(partner, "Searching", StatusKind.Busy)
+    }
+    val left = setupLeft(s).count { it != Setup.Helmet }
+    val phone = if (left == 0) Glance("Phone", "Ready", StatusKind.Ready)
+    else Glance("Phone", if (left == 1) "1 to fix" else "$left to fix", StatusKind.Attention)
+    return GlanceStrip(helmet, link, phone)
+}

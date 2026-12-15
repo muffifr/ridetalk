@@ -15,6 +15,10 @@ class HelmetRoute(context: Context, private val log: (String) -> Unit) {
     private var on = false
     private var speaker = false
 
+    /** Where the sound went at [start], in the route names the home screen knows ("BLUETOOTH"...), or null. */
+    var current: String? = null
+        private set
+
     fun start() {
         if (on) return
         on = true
@@ -25,6 +29,7 @@ class HelmetRoute(context: Context, private val log: (String) -> Unit) {
                 val dev = PREFERENCE.firstNotNullOfOrNull { t -> devs.firstOrNull { it.type == t } }
                 val ok = dev != null && am.setCommunicationDevice(dev)
                 log(if (ok) "Ride audio: ${describe(dev!!.type)} (${dev.productName})" else "Ride audio: phone default")
+                current = if (ok) routeOf(dev!!.type) else null
             } else {
                 @Suppress("DEPRECATION")
                 if (am.isBluetoothScoAvailableOffCall) {
@@ -33,12 +38,17 @@ class HelmetRoute(context: Context, private val log: (String) -> Unit) {
                     @Suppress("DEPRECATION")
                     am.isBluetoothScoOn = true
                     log("Ride audio: helmet (Bluetooth SCO)")
+                    current = "BLUETOOTH"
                 } else if (!hasWired()) {
                     @Suppress("DEPRECATION")
                     am.isSpeakerphoneOn = true
                     speaker = true
                     log("Ride audio: no helmet, using the loudspeaker")
-                } else log("Ride audio: wired earphones")
+                    current = "SPEAKER"
+                } else {
+                    log("Ride audio: wired earphones")
+                    current = "WIRED_HEADSET"
+                }
             }
         }.onFailure { log("Ride audio route failed: $it") }
     }
@@ -46,6 +56,7 @@ class HelmetRoute(context: Context, private val log: (String) -> Unit) {
     fun stop() {
         if (!on) return
         on = false
+        current = null
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 am.clearCommunicationDevice()
@@ -65,6 +76,12 @@ class HelmetRoute(context: Context, private val log: (String) -> Unit) {
     private fun hasWired() = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
         it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
             it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+    }
+
+    private fun routeOf(type: Int) = when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "SPEAKER"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET -> "WIRED_HEADSET"
+        else -> "BLUETOOTH"
     }
 
     private fun describe(type: Int) = when (type) {
