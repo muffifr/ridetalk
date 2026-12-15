@@ -73,6 +73,7 @@ class RideService : Service() {
         link.onLinkUp = controller::linkUp
         link.onLinkDown = controller::linkDown
         link.onLog = PocService::log
+        link.onError = { linkError.value = it }
         calls = RealCallWatcher(this, controller::realCallRinging, controller::realCallEnded)
         scope.launch {
             controller.ui.collect {
@@ -98,6 +99,7 @@ class RideService : Service() {
             ACTION_START_RIDE -> controller.startRide()
             ACTION_HANG_UP -> controller.hangUp()
             ACTION_PAIR -> {
+                linkError.value = null
                 pairing.value = true
                 found.value = emptyList()
                 link.startPairing(prefs.myName) { found.value = it }
@@ -278,6 +280,9 @@ class RideService : Service() {
         val state: StateFlow<RideUiState> = ui
         private val pairing = MutableStateFlow(false)
         private val found = MutableStateFlow<List<Partner>>(emptyList())
+        private val linkError = MutableStateFlow<String?>(null)
+        /** Why Nearby can't search right now, for the screen; null when it's fine. */
+        val error: StateFlow<String?> = linkError
         /** Phones seen on their pairing screen, while this one is pairing. */
         val pairCandidates: StateFlow<List<Partner>> = found
 

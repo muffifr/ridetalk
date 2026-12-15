@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
         val lines by PocService.lines.collectAsStateWithLifecycle()
         val ride by RideService.state.collectAsStateWithLifecycle()
         val found by RideService.pairCandidates.collectAsStateWithLifecycle()
+        val linkError by RideService.error.collectAsStateWithLifecycle()
         val riding = rideActive(ride.state)
         val busy = riding || phase != CallPhase.Idle
         val permsGranted = phoneState?.permsGranted == true
@@ -209,6 +210,7 @@ class MainActivity : ComponentActivity() {
                         myName = prefs.myName,
                         found = found,
                         missing = state.missing,
+                        error = linkError,
                         onConfirm = {
                             confirmed = true
                             RideService.confirmPair(this@MainActivity, it)

@@ -26,6 +26,7 @@ fun PairScreen(
     myName: String,
     found: List<Partner>,
     missing: List<Missing>,
+    error: String?,
     onConfirm: (Partner) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -49,6 +50,9 @@ fun PairScreen(
                 )
             }
         }
+        if (error != null) {
+            Text(error, color = MaterialTheme.colorScheme.error)
+        }
         if (found.isEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator()
@@ -64,7 +68,8 @@ fun PairScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "Check your partner's screen shows the same code, then both of you tap Confirm.",
+                    "Check your partner's screen shows the same code, then both of you tap Confirm. " +
+                        "It's fine if one of you confirms first.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Button(onClick = { onConfirm(p) }, modifier = Modifier.fillMaxWidth()) { Text("Confirm ${p.name}") }
