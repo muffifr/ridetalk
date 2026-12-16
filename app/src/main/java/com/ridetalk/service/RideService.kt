@@ -16,6 +16,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.ridetalk.MainActivity
 import com.ridetalk.audio.AudioEngine
+import com.ridetalk.audio.RideVolumes
 import com.ridetalk.debug.PocService
 import com.ridetalk.link.Msg
 import com.ridetalk.link.NearbyLink
@@ -60,6 +61,9 @@ class RideService : Service() {
     private lateinit var calls: RealCallWatcher
     private lateinit var controller: RideController
     private lateinit var route: HelmetRoute
+    private lateinit var volumes: RideVolumes
+    /** The ride's audio route is on, so the volumes in use are the ride's ones. */
+    private var rideVolumesLive = false
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var audio: AudioEngine? = null
     /** Saying goodbye to the partner: the link is let go of a moment later, then [arm] runs again. */
@@ -73,6 +77,7 @@ class RideService : Service() {
         prefs = AppPrefs(this)
         link = NearbyLink(this, store.myDeviceId())
         route = HelmetRoute(this, PocService::log)
+        volumes = RideVolumes(this, PocService::log)
         controller = RideController(scope, Ports(), ::config, log = PocService::log)
         link.savedPartner = store::find
         link.onMsg = { m ->
@@ -119,6 +124,7 @@ class RideService : Service() {
                 "Audio: ~${a.estimatedDelayMs} ms buffered here, late frames ${a.underruns}, " +
                     "skipped ${a.dropped}, speaker underruns ${a.speakerUnderruns}",
             )
+            PocService.log(volumes.musicReport())
             main.postDelayed(this, STATS_MS)
         }
     }
@@ -265,7 +271,7 @@ class RideService : Service() {
         calls.stop()
         audio?.stop()
         audio = null
-        route.stop()
+        stopRoute()
         scope.cancel()
         ui.value = ui.value.copy(state = State.Idle, linkUp = false)
         super.onDestroy()
@@ -277,10 +283,13 @@ class RideService : Service() {
      */
     private inner class Ports : RidePorts {
         override fun showIncoming(partnerName: String) = PocService.log("Joining ride with $partnerName")
-        override fun setActive() = route.start()
+        override fun setActive() {
+            route.start()
+            startRideVolumes()
+        }
         /** A real phone call took over: give it the helmet. */
-        override fun setHold() = route.stop()
-        override fun disconnect() = route.stop()
+        override fun setHold() = stopRoute()
+        override fun disconnect() = stopRoute()
 
         override fun send(m: Msg) = link.send(m)
 
@@ -302,6 +311,28 @@ class RideService : Service() {
             val a = audio
             if (a != null) a.playTone(t) else TonePlayer.play(t)
         }
+    }
+
+    /**
+     * Puts back the rider's voice and music levels from the last ride. Again a moment later: the helmet
+     * often sends its own volume once its call link is up, and that would undo ours.
+     */
+    private fun startRideVolumes() {
+        rideVolumesLive = true
+        main.removeCallbacks(reapplyVolumes)
+        volumes.restore()
+        main.postDelayed(reapplyVolumes, 1_500)
+        main.postDelayed(reapplyVolumes, 4_000)
+    }
+
+    private val reapplyVolumes = Runnable { if (rideVolumesLive) volumes.restore() }
+
+    private fun stopRoute() {
+        main.removeCallbacks(reapplyVolumes)
+        // Keep what the rider ended on (slider or volume keys) for the next ride.
+        if (rideVolumesLive) volumes.remember()
+        rideVolumesLive = false
+        route.stop()
     }
 
     // ---- foreground notification ----

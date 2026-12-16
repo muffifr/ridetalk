@@ -285,6 +285,7 @@ fun HomeScreen(
                 }
             }
         }
+        if (riding) RideVolumeCard()
         if (riding || testCall) return@Column
 
         UpdateBanner(onOpenSettings)
