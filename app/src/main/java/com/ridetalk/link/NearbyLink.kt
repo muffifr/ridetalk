@@ -198,7 +198,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         search()
     }
 
-    private val refresh = Runnable {
+    private val refresh: Runnable = Runnable {
         if (connected != null || !searching) return@Runnable
         if (connecting) {
             main.postDelayed(refreshAgain, REFRESH_MS)
@@ -207,7 +207,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         onLog(if (free) "Free: announcing this phone again" else "Still looking for ${partner?.name}: starting the search again")
         restartSearch()
     }
-    private val refreshAgain = Runnable { refresh.run() }
+    private val refreshAgain: Runnable = Runnable { refresh.run() }
 
     /** A connection that hasn't come up in time: drop it and start over. */
     private val connectTimeout = Runnable {
