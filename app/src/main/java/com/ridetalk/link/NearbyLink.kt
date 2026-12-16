@@ -31,6 +31,10 @@ import com.ridetalk.pairing.Partner
  * - **Armed** ([arm]): both phones look only for their stored partner, connect as soon as they see
  *   each other, and stay connected. If the link drops they search again and reconnect by themselves,
  *   retrying every [RETRY_MS].
+ *
+ * Nearby sometimes goes quiet: a request whose answer never comes, or a search that stops reporting
+ * phones. So a connect attempt gives up after [CONNECT_TIMEOUT_MS], and a search that has found nothing
+ * for [REFRESH_MS] starts over.
  * - **Free** ([listen]): not linked to anyone. The phone only announces itself, marked free, and accepts
  *   the first saved partner that asks; it then stays linked to that partner as if armed for it.
  *
@@ -71,7 +75,11 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
     /** Partner's endpoint id while we can see it (armed). */
     private var partnerEndpoint: String? = null
-    private var connecting = false
+    /** A connection is being set up (our request, or theirs that we accepted); the endpoint, or null. */
+    private var connectingTo: String? = null
+    private val connecting: Boolean get() = connectingTo != null
+    /** When this search started, to log how long linking took. */
+    private var searchSince = 0L
     @Volatile private var connected: String? = null
     private var searching = false
 
@@ -143,10 +151,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         myName = name
         myPic = pic
         free = true
-        searching = true
-        client.startAdvertising(EndpointInfo.format(myDeviceId, name, pic, free = true), RIDE_SERVICE, lifecycle, advertising())
-            .addOnFailureListener { fail("Can't announce this phone", it) }
         onLog("Free: waiting for a partner to connect")
+        search()
     }
 
     /** Sends one message to the partner, if linked. Safe from any thread. */
@@ -160,21 +166,69 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             .addOnFailureListener { if (m !is Msg.Audio) onLog("Send failed for $m: ${it.message}") }
     }
 
+    /** Armed: announce and look for the partner. Free: only announce, marked free. */
     private fun search() {
-        if (searching || partner == null) return
+        if (searching || (partner == null && !free)) return
         searching = true
-        val info = EndpointInfo.format(myDeviceId, myName, myPic)
-        client.startAdvertising(info, RIDE_SERVICE, lifecycle, advertising())
+        if (searchSince == 0L) searchSince = android.os.SystemClock.elapsedRealtime()
+        client.startAdvertising(EndpointInfo.format(myDeviceId, myName, myPic, free = free), RIDE_SERVICE, lifecycle, advertising())
             .addOnFailureListener { fail("Can't announce this phone", it) }
-        client.startDiscovery(RIDE_SERVICE, rideDiscovery, discovery())
-            .addOnFailureListener { fail("Can't search for partner", it) }
+        if (!free) {
+            client.startDiscovery(RIDE_SERVICE, rideDiscovery, discovery())
+                .addOnFailureListener { fail("Can't search for partner", it) }
+        }
+        main.removeCallbacks(refresh)
+        main.postDelayed(refresh, REFRESH_MS)
     }
 
     private fun stopSearching() {
+        main.removeCallbacks(refresh)
+        main.removeCallbacks(refreshAgain)
         if (!searching) return
         searching = false
         client.stopAdvertising()
         client.stopDiscovery()
+    }
+
+    /** Stops and starts the search again: Nearby's discovery can go stale and stop reporting the partner. */
+    private fun restartSearch() {
+        if (connected != null) return
+        stopSearching()
+        partnerEndpoint = null
+        search()
+    }
+
+    private val refresh: Runnable = Runnable {
+        if (connected != null || !searching) return@Runnable
+        if (connecting) {
+            main.postDelayed(refreshAgain, REFRESH_MS)
+            return@Runnable
+        }
+        onLog(if (free) "Free: announcing this phone again" else "Still looking for ${partner?.name}: starting the search again")
+        restartSearch()
+    }
+    private val refreshAgain: Runnable = Runnable { refresh.run() }
+
+    /** A connection that hasn't come up in time: drop it and start over. */
+    private val connectTimeout = Runnable {
+        val ep = connectingTo ?: return@Runnable
+        if (connected != null) return@Runnable
+        onLog("Connecting took too long; starting over")
+        connectingTo = null
+        incoming.remove(ep)
+        client.disconnectFromEndpoint(ep)
+        restartSearch()
+    }
+
+    private fun startConnecting(ep: String) {
+        connectingTo = ep
+        main.removeCallbacks(connectTimeout)
+        main.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
+    }
+
+    private fun doneConnecting() {
+        connectingTo = null
+        main.removeCallbacks(connectTimeout)
     }
 
     private val rideDiscovery = object : EndpointDiscoveryCallback() {
@@ -211,13 +265,18 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         val ep = partnerEndpoint ?: return
         if (connected != null || connecting) return
         if (!force && !EndpointInfo.iRequest(myDeviceId, p.deviceId)) return // the partner asks; we accept
-        connecting = true
+        startConnecting(ep)
+        onLog("Asking ${p.name} to connect")
         client.requestConnection(EndpointInfo.format(myDeviceId, myName, myPic), ep, lifecycle)
             .addOnFailureListener {
-                connecting = false
+                if (connectingTo == ep) doneConnecting()
                 val code = (it as? com.google.android.gms.common.api.ApiException)?.statusCode
-                if (code == ConnectionsStatusCodes.STATUS_ALREADY_CONNECTED_TO_ENDPOINT) return@addOnFailureListener
-                onLog("Connect failed (${it.message}); retrying")
+                if (code == ConnectionsStatusCodes.STATUS_ALREADY_CONNECTED_TO_ENDPOINT) {
+                    // Nearby still holds an old connection we don't use: drop it, or every new try fails.
+                    if (connected == ep) return@addOnFailureListener
+                    client.disconnectFromEndpoint(ep)
+                }
+                onLog("Connect failed (${code?.let { c -> ConnectionsStatusCodes.getStatusCodeString(c) } ?: it.message}); retrying")
                 retryLater()
             }
     }
@@ -229,8 +288,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
     private val retry = Runnable {
         if (partner == null || connected != null) return@Runnable
-        search()
-        requestIfMine()
+        // The partner's endpoint may be stale after a failure: search afresh if we lost sight of it.
+        if (partnerEndpoint == null) restartSearch() else requestIfMine(force = true)
     }
 
     private val lifecycle = object : ConnectionLifecycleCallback() {
@@ -239,6 +298,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             val known = p?.takeIf { it.deviceId == partner?.deviceId || savedPartner(it.deviceId) != null }
             if (known != null && connected == null) {
                 incoming[endpointId] = known
+                // Our own request to this phone (if any) is now the same connection; don't ask again meanwhile.
+                startConnecting(endpointId)
                 client.acceptConnection(endpointId, payloads)
             } else {
                 client.rejectConnection(endpointId)
@@ -246,7 +307,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         }
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
-            connecting = false
+            if (connectingTo == endpointId) doneConnecting()
             val who = incoming.remove(endpointId)
             if (result.status.statusCode == ConnectionsStatusCodes.STATUS_OK) {
                 if (connected != null) {
@@ -267,10 +328,12 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
                 stopSearching()
                 main.removeCallbacks(retry)
                 main.removeCallbacks(fallback)
-                onLog("Linked to ${partner?.name}")
+                val took = if (searchSince > 0) (android.os.SystemClock.elapsedRealtime() - searchSince) / 100 / 10.0 else null
+                searchSince = 0L
+                onLog("Linked to ${partner?.name}" + (took?.let { " after $it s" } ?: ""))
                 onLinkUp()
             } else {
-                onLog("Link refused (${result.status.statusCode}); retrying")
+                onLog("Link refused (${ConnectionsStatusCodes.getStatusCodeString(result.status.statusCode)}); retrying")
                 retryLater()
             }
         }
@@ -292,10 +355,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             partnerEndpoint = null
             onLog("Link lost")
             onLinkDown()
-            if (partner != null) {
-                search()
-                retryLater()
-            }
+            if (partner != null) search()
         }
     }
 
@@ -327,6 +387,10 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     fun stop() {
         main.removeCallbacks(retry)
         main.removeCallbacks(fallback)
+        main.removeCallbacks(refresh)
+        main.removeCallbacks(refreshAgain)
+        doneConnecting()
+        searchSince = 0L
         val wasUp = connected != null
         partner = null
         free = false
@@ -334,7 +398,6 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         pairing = null
         pairFound.clear()
         partnerEndpoint = null
-        connecting = false
         connected = null
         searching = false
         client.stopAdvertising()
@@ -350,6 +413,9 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         const val RIDE_SERVICE = "com.ridetalk.intercom"
         const val PAIR_SERVICE = "com.ridetalk.pair"
         const val RETRY_MS = 2_000L
-        const val FALLBACK_MS = 8_000L
+        /** The phone that normally waits asks itself if nothing came after this long. */
+        const val FALLBACK_MS = 2_000L
+        const val CONNECT_TIMEOUT_MS = 12_000L
+        const val REFRESH_MS = 20_000L
     }
 }
