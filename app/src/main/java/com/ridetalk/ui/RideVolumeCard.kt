@@ -1,0 +1,80 @@
+package com.ridetalk.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.ridetalk.audio.RideVolumes
+import kotlinx.coroutines.delay
+
+/**
+ * Ride screen volumes: the partner's voice and music from other apps. Each change is kept and put back
+ * on the next ride, so the rider sets them once.
+ */
+@Composable
+fun RideVolumeCard(modifier: Modifier = Modifier) {
+    val c = LocalContext.current
+    val volumes = remember { RideVolumes(c) }
+    Section(null, modifier) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            VolumeRow("Partner's voice", RideIcons.Headset, volumes, RideVolumes.Kind.Voice)
+            VolumeRow("Music", RideIcons.VolumeUp, volumes, RideVolumes.Kind.Music)
+            Text(
+                "Kept for your next rides.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VolumeRow(label: String, icon: ImageVector, volumes: RideVolumes, kind: RideVolumes.Kind) {
+    var value by remember { mutableFloatStateOf(volumes.percent(kind).toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    // Follow the phone's volume keys too.
+    LaunchedEffect(kind) {
+        while (true) {
+            delay(1_000)
+            if (!dragging) value = volumes.percent(kind).toFloat()
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp).width(112.dp))
+        Slider(
+            value = value,
+            onValueChange = {
+                dragging = true
+                value = it
+                volumes.set(kind, it.toInt())
+            },
+            onValueChangeFinished = {
+                dragging = false
+                value = volumes.percent(kind).toFloat()
+            },
+            valueRange = 0f..100f,
+            modifier = Modifier.weight(1f).semantics { contentDescription = "$label volume" },
+        )
+    }
+}

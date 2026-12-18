@@ -18,6 +18,19 @@ class AppPrefs(private val context: Context) {
         get() = p.getBoolean("keep_screen_on", true)
         set(v) = p.edit().putBoolean("keep_screen_on", v).apply()
 
+    /**
+     * Partner's voice during rides, 0–100 % of the phone's call volume, or [com.ridetalk.audio.VolumeLevel.UNSET].
+     * Set on every ride; follows the rider's last change (slider or the phone's volume keys).
+     */
+    var rideVoicePercent: Int
+        get() = p.getInt("ride_voice_pct", com.ridetalk.audio.VolumeLevel.UNSET)
+        set(v) = p.edit().putInt("ride_voice_pct", v).apply()
+
+    /** Music (other apps) during rides, 0–100 % of the media volume, or UNSET. Same rules as the voice. */
+    var rideMusicPercent: Int
+        get() = p.getInt("ride_music_pct", com.ridetalk.audio.VolumeLevel.UNSET)
+        set(v) = p.edit().putInt("ride_music_pct", v).apply()
+
     /** This rider's profile picture (icon and colour), shown here and on the partner's phone. */
     var myPic: com.ridetalk.pairing.ProfilePic
         get() = com.ridetalk.pairing.ProfilePic.decode(p.getString("my_pic", null)) ?: com.ridetalk.pairing.ProfilePic()
