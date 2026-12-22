@@ -124,7 +124,8 @@ class RideService : Service() {
             val a = audio ?: return
             PocService.log(
                 "Audio: ~${a.estimatedDelayMs} ms buffered here, late frames ${a.underruns}, " +
-                    "skipped ${a.dropped}, speaker underruns ${a.speakerUnderruns}",
+                    "skipped ${a.dropped}, speaker underruns ${a.speakerUnderruns}, " +
+                    "not sent because the link was behind ${link.voiceSkipped}",
             )
             PocService.log(volumes.musicReport())
             main.postDelayed(this, STATS_MS)

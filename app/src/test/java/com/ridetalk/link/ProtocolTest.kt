@@ -53,6 +53,7 @@ class ProtocolTest {
     @Test
     fun save_roundTrip() {
         assertEquals(Msg.Save("a-1", "b-2"), roundTrip(Msg.Save("a-1", "b-2")))
+        assertEquals(Msg.Heard(5, 123, -9), roundTrip(Msg.Heard(5, 123, -9)))
     }
 
     @Test

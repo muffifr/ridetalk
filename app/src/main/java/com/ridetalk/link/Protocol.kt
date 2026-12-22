@@ -36,6 +36,9 @@ sealed class Msg {
         override fun toString() = "Audio(rideId=$rideId, seq=$seq, speaker=$speaker, ${pcm.size} bytes)"
     }
 
+    /** Confirms voice: this message, and all before it on this link, arrived ([VoicePacer]). Builds up to 0.3.1 ignore it. */
+    data class Heard(override val rideId: Long, val seq: Int, val speaker: Int) : Msg()
+
     companion object {
         fun speakerOf(deviceId: String): Int = deviceId.hashCode()
     }
@@ -44,6 +47,7 @@ sealed class Msg {
 /**
  * Wire format: 1 type byte, 8-byte ride id (big-endian), then the payload.
  * Audio payload = 4-byte seq + 4-byte speaker + PCM bytes. Start payload = UTF-8 name.
+ * Heard payload = 4-byte seq + 4-byte speaker.
  * Riders payload = UTF-8 lines of id, name, picture code and link state, separated by tabs.
  * Save payload = UTF-8 ids of who saved and who was saved, separated by a tab.
  */
@@ -59,6 +63,7 @@ object Protocol {
     private const val AUDIO: Byte = 9
     private const val RIDERS: Byte = 10
     private const val SAVE: Byte = 11
+    private const val HEARD: Byte = 12
     private const val HEADER = 9
 
     fun encode(m: Msg): ByteArray = when (m) {
@@ -82,6 +87,7 @@ object Protocol {
             val ids = "${m.from}\t${m.to}".toByteArray(Charsets.UTF_8)
             header(SAVE, m.rideId, ids.size).put(ids).array()
         }
+        is Msg.Heard -> header(HEARD, m.rideId, 8).putInt(m.seq).putInt(m.speaker).array()
         is Msg.Audio -> header(AUDIO, m.rideId, 8 + m.pcm.size).putInt(m.seq).putInt(m.speaker).put(m.pcm).array()
     }
 
@@ -104,6 +110,7 @@ object Protocol {
                 val speaker = buf.getInt()
                 Msg.Audio(id, seq, speaker, b.copyOfRange(HEADER + 8, b.size))
             }
+            HEARD -> if (b.size < HEADER + 8) null else Msg.Heard(id, buf.getInt(), buf.getInt())
             RIDERS -> Msg.Riders(String(b, HEADER, b.size - HEADER, Charsets.UTF_8).lines().mapNotNull(::rider), id)
             SAVE -> {
                 val f = String(b, HEADER, b.size - HEADER, Charsets.UTF_8).split('\t')
