@@ -41,7 +41,8 @@ class ProtocolTest {
         val b = Protocol.encodePacked(Msg.Audio(3, 42, -7, ByteArray(320)))
         assertEquals(100, b.size)
         val a = Protocol.decode(b) as Msg.Audio
-        assertEquals(listOf(3L, 42, -7, 320), listOf(a.rideId, a.seq, a.speaker, a.pcm.size))
+        assertEquals(3L, a.rideId)
+        assertEquals(listOf(42, -7, 320), listOf(a.seq, a.speaker, a.pcm.size))
     }
 
     @Test
