@@ -1,15 +1,23 @@
 name: screens
+
+# Renders the app's screens (the ScreenShots unit test) and prints each PNG as base64 in the log,
+# so the UI can be reviewed from environments that can read logs but not download artifacts.
 on:
   push:
     branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screens-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   screens:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        t: [home_reconnecting, home_live]
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -19,15 +27,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-      - run: |
-          gradle testDebugUnitTest --tests 'com.ridetalk.screens.ScreenShots.${{ matrix.t }}' --console=plain &
-          g=$!
-          for i in $(seq 1 40); do
-            sleep 5
-            kill -0 $g 2>/dev/null || { echo "DIAG finished"; exit 0; }
-            p=$(jps -l | awk '/GradleWorkerMain/{print $1}')
-            [ -n "$p" ] && n=$((n+1))
-            [ "${n:-0}" -ge 9 ] && [ $((n % 3)) = 0 ] && { echo "DIAG dump"; jstack $p | grep -A70 'Main Thread\|"Test worker"' | head -110; }
-            [ "${n:-0}" -ge 18 ] && break
+      - name: Render screens
+        run: gradle testDebugUnitTest --tests 'com.ridetalk.screens.*' --console=plain
+      - name: Print screens
+        if: always()
+        run: |
+          for f in app/build/outputs/roborazzi/*.png; do
+            [ -f "$f" ] || continue
+            echo "SHOT-BEGIN $(basename "$f")"
+            base64 -w 0 "$f" | fold -w 60000
+            echo
+            echo "SHOT-END"
           done
-          kill $g; exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: app/build/outputs/roborazzi/
+          if-no-files-found: ignore

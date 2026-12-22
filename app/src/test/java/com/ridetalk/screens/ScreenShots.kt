@@ -67,8 +67,12 @@ class ScreenShots {
         Home(ready, RideUiState(State.Idle, true, "Sara and Omar", riders(RiderLink.Linked, 2)), partner = "Sara and Omar")
     }
 
-    private fun shot(name: String, content: @Composable () -> Unit) =
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        // Like "Remove animations" on a phone: a capture waits for the screen to be still, which an endless one never is.
+        val resolver = ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver
+        android.provider.Settings.Global.putFloat(resolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         captureRoboImage("build/outputs/roborazzi/$name.png", RoborazziOptions()) { RideTalkTheme { content() } }
+    }
 
     @Composable
     private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true) =
