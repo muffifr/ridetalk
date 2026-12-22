@@ -174,6 +174,7 @@ class MainActivity : ComponentActivity() {
                     partners = partnerList,
                     onAddRider = { RideService.addRider(this, it) },
                     onRemoveRider = { RideService.removeRider(this, it.id) },
+                    onMuteMic = { RideService.setMicMuted(this, it) },
                     onMute = { r, on -> RideService.setMuted(this, r.id, on) },
                     onConnectTo = { p ->
                         group = listOf(p)

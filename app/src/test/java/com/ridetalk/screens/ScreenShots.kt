@@ -57,6 +57,8 @@ class ScreenShots {
         riders(RiderLink.InRide, 3).mapIndexed { i, r -> if (i == 1) r.copy(muted = true) else if (i == 2) r.copy(link = RiderLink.OnHold) else r },
     )
 
+    @Test fun home_mic_muted() = shot("home_mic_muted") { Home(ready, groupRide.copy(micMuted = true), partner = groupRide.partnerName) }
+
     @Test fun home_group_live() = shot("home_group_live") { Home(ready, groupRide, partner = groupRide.partnerName) }
 
     @Test

@@ -158,6 +158,33 @@ class GroupRideTest {
     }
 
     @Test
+    fun ownMic_mutedAndUnmuted() = runTest {
+        group()
+        start("h")
+        for (p in listOf("h", "a")) {
+            val me = phones.getValue(p)
+            me.c.setMicMuted(true); runCurrent()
+            assertTrue(me.c.ui.value.micMuted)
+            val heard = talkRound()
+            assertEquals("still hears the others", phones.keys - p, heard[p])
+            for (o in phones.keys - p) assertEquals("heard by $o", phones.keys - o - p, heard[o])
+            me.c.setMicMuted(false); runCurrent()
+            assertEveryoneHearsEveryone(talkRound())
+        }
+    }
+
+    @Test
+    fun ownMic_isOnAgainForTheNextRide() = runTest {
+        group(listOf("a"))
+        start("h")
+        phones.getValue("a").c.setMicMuted(true); runCurrent()
+        phones.getValue("h").c.hangUp(); runCurrent()
+        start("h")
+        assertFalse(phones.getValue("a").c.ui.value.micMuted)
+        assertEveryoneHearsEveryone(talkRound())
+    }
+
+    @Test
     fun mute_endsWithTheRide() = runTest {
         group(listOf("a"))
         start("h")

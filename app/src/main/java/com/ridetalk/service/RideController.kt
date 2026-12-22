@@ -43,6 +43,8 @@ data class RideUiState(
     val riders: List<Rider> = emptyList(),
     /** The others link to this phone (or will); only the host adds or removes riders. */
     val hosting: Boolean = true,
+    /** This rider muted their own mic: nobody hears them. */
+    val micMuted: Boolean = false,
 ) {
     val canAddRider: Boolean get() = riders.size < MAX_RIDERS - 1 && (hosting || (riders.size == 1 && state == State.Idle))
 }
@@ -114,6 +116,7 @@ class RideController(
     private val joined = mutableSetOf<String>()
     private val held = mutableSetOf<String>()
     private val muted = mutableSetOf<String>()
+    private var micMuted = false
     /** The session was told the others are on hold. */
     private var allHeld = false
 
@@ -128,6 +131,7 @@ class RideController(
         /** Phones to send voice to. */
         val peers: Set<String>,
         val muted: Set<Int>,
+        val micMuted: Boolean,
         /** More than two riders: send 20 ms at a time, to halve the messages the host has to pass on. */
         val pairFrames: Boolean,
     )
@@ -178,6 +182,14 @@ class RideController(
     fun setMuted(id: String, on: Boolean) = post {
         if (session == null) return@post
         if (on) muted += id else muted -= id
+        publish()
+    }
+
+    /** Mute or unmute this rider's own mic, for this ride. */
+    fun setMicMuted(on: Boolean) = post {
+        if (session == null) return@post
+        micMuted = on
+        log(if (on) "Mic muted" else "Mic unmuted")
         publish()
     }
 
@@ -281,6 +293,10 @@ class RideController(
     /** A 10 ms mic frame, on the capture thread: sent at once while live, or in pairs in a bigger group. */
     fun capturedFrame(pcm: ByteArray) {
         val w = wire?.takeIf { it.live && it.peers.isNotEmpty() } ?: return
+        if (w.micMuted) {
+            waiting = null // else half a message from before the mute would go out after it
+            return
+        }
         val n = seq.getAndIncrement()
         val first = waiting?.takeIf { waitingSeq == n - 1 }
         waiting = null
@@ -368,7 +384,7 @@ class RideController(
 
     private fun uiState(): RideUiState {
         val r = riders()
-        return RideUiState(session?.state ?: State.Idle, linked.isNotEmpty(), groupName(r.map { it.name }), r, hosting)
+        return RideUiState(session?.state ?: State.Idle, linked.isNotEmpty(), groupName(r.map { it.name }), r, hosting, micMuted)
     }
 
     /** Brings the screen, the audio threads and (on the host) the guests' lists up to date. */
@@ -384,6 +400,7 @@ class RideController(
             // A guest's voice reaches everyone through the host, even while the host is on a phone call.
             peers = if (hosting) talking.map { it.id }.toSet() else if (talking.isEmpty()) emptySet() else linked.toSet(),
             muted = muted.map(Msg::speakerOf).toSet(),
+            micMuted = micMuted,
             pairFrames = u.riders.count { it.link == RiderLink.InRide || it.link == RiderLink.OnHold } > 1,
         )
         _ui.value = u
@@ -437,6 +454,7 @@ class RideController(
             joined.clear()
             held.clear()
             muted.clear()
+            micMuted = false
             allHeld = false
         }
         publish()

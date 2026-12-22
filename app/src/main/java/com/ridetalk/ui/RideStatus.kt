@@ -5,13 +5,14 @@ import com.ridetalk.service.RiderLink
 import com.ridetalk.session.State
 
 /** The status card while a ride is on; null between rides. */
-fun rideHeadline(state: State, partner: String, group: Boolean = false, hosting: Boolean = true): Headline? = when (state) {
+fun rideHeadline(state: State, partner: String, group: Boolean = false, hosting: Boolean = true, micMuted: Boolean = false): Headline? = when (state) {
     State.Idle, State.Ended -> null
     State.Ringing, State.WaitingForPartner ->
         Headline("Connecting to $partner", "Both phones are joining the ride call.", StatusKind.Busy)
     State.Live -> Headline(
         "Talking with $partner",
         when {
+            micMuted -> "Your mic is off, so nobody hears you. You still hear them."
             !group -> "Just talk. Tap Hang up to end the ride for both of you."
             hosting -> "Just talk. You host this ride: Hang up ends it for everyone."
             else -> "Just talk. Tap Hang up to leave; the others go on."
@@ -51,8 +52,9 @@ fun heroPill(
     partner: String?,
     linkOn: Boolean,
     linkUp: Boolean,
+    micMuted: Boolean = false,
 ): Pill = when (rideState) {
-    State.Live -> Pill("On the call", StatusKind.Ready)
+    State.Live -> if (micMuted) Pill("You're muted", StatusKind.Attention) else Pill("On the call", StatusKind.Ready)
     State.Reconnecting -> Pill("Reconnecting", StatusKind.Attention)
     State.Ringing, State.WaitingForPartner -> Pill("Connecting", StatusKind.Busy)
     State.OnHold -> Pill("On hold", StatusKind.Busy)

@@ -167,6 +167,7 @@ class RideService : Service() {
                 arm()
             }
             ACTION_MUTE -> intent.getStringExtra(EXTRA_ID)?.let { controller.setMuted(it, intent.getBooleanExtra(EXTRA_ON, true)) }
+            ACTION_MUTE_MIC -> controller.setMicMuted(intent.getBooleanExtra(EXTRA_ON, true))
             ACTION_START_RIDE -> {
                 PocService.log("Start ride tapped (link up: ${link.isUp})")
                 controller.startRide()
@@ -457,6 +458,7 @@ class RideService : Service() {
         const val ACTION_ADD_RIDER = "com.ridetalk.ride.ADD_RIDER"
         const val ACTION_REMOVE_RIDER = "com.ridetalk.ride.REMOVE_RIDER"
         const val ACTION_MUTE = "com.ridetalk.ride.MUTE"
+        const val ACTION_MUTE_MIC = "com.ridetalk.ride.MUTE_MIC"
         /** Time for a ride's hang-up to reach the partner before the link changes. */
         private const val HANG_UP_MS = 500L
         /** Time for the goodbye to reach the partner before the link is let go of. */
@@ -483,7 +485,7 @@ class RideService : Service() {
             context.startForegroundService(Intent(context, RideService::class.java).setAction(action))
         }
 
-        private fun sendFor(context: Context, action: String, id: String, on: Boolean = true) {
+        private fun sendFor(context: Context, action: String, id: String?, on: Boolean = true) {
             context.startForegroundService(
                 Intent(context, RideService::class.java).setAction(action).putExtra(EXTRA_ID, id).putExtra(EXTRA_ON, on),
             )
@@ -500,6 +502,9 @@ class RideService : Service() {
 
         /** Stop or resume playing [riderId]'s voice on this phone, for this ride. */
         fun setMuted(context: Context, riderId: String, muted: Boolean) = sendFor(context, ACTION_MUTE, riderId, muted)
+
+        /** Mute or unmute this rider's own mic, for this ride. */
+        fun setMicMuted(context: Context, muted: Boolean) = sendFor(context, ACTION_MUTE_MIC, null, muted)
 
         /** Remove the saved partner [p] (between rides). */
         fun forget(context: Context, p: Partner) = sendFor(context, ACTION_FORGET, p.deviceId)
