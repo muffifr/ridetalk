@@ -128,9 +128,9 @@ fun RiderNetwork(
     onPartner: (Partner) -> Unit,
     onMute: ((Rider, Boolean) -> Unit)?,
     onAdd: (() -> Unit)?,
+    modifier: Modifier = Modifier,
     micMuted: Boolean = false,
     onMuteMic: ((Boolean) -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     val linkedColor = LocalStatusColors.current.readyStrong
