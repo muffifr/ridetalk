@@ -11,6 +11,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Build
 import com.ridetalk.audio.Tones
+import com.ridetalk.service.HelmetRoute
 import com.ridetalk.session.Tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -120,9 +121,9 @@ class HelmetChecks(context: Context) {
 
     /** Runs [block] on a background thread with voice audio routed to the helmet when one is there. */
     private suspend fun <T> withHelmet(block: suspend (helmet: Boolean) -> T): T = withContext(Dispatchers.IO) {
-        val helmet = routeToHelmet()
         try {
-            block(helmet)
+            // Inside the try: leaving the screen while the link opens must still give the route back.
+            block(routeToHelmet())
         } finally {
             releaseRoute()
         }
@@ -158,7 +159,8 @@ class HelmetChecks(context: Context) {
     private fun hasScoOutput() =
         am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
 
-    private fun releaseRoute() {
+    /** Not while a ride the partner started meanwhile is using the helmet. */
+    private fun releaseRoute() = HelmetRoute.releaseIfUnused {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 am.clearCommunicationDevice()

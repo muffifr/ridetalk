@@ -30,6 +30,7 @@ object EndpointInfo {
         val bar = info.indexOf('|')
         if (bar <= 0) return null
         val id = info.substring(0, bar)
+        if (id.any { it.isISOControl() }) return null // a tab or line break would corrupt the saved partner list
         var rest = info.substring(bar + 1)
         if (isFree(info)) rest = rest.dropLast(2)
         val sep = rest.lastIndexOf(PIC_SEP)
@@ -51,7 +52,7 @@ object EndpointInfo {
  */
 object PartnerList {
     fun encode(list: List<Partner>): String = list.joinToString("\n") {
-        "${it.deviceId}\t${it.name.replace('\t', ' ').replace('\n', ' ')}\t${it.pic.encode()}"
+        "${it.deviceId}\t${it.name.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')}\t${it.pic.encode()}"
     }
 
     fun decode(s: String?): List<Partner> = s.orEmpty().lines().mapNotNull { line ->

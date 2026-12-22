@@ -41,9 +41,13 @@ if __name__ == "__main__":
         print(f"Version set to {new} (code {code + 1}), not committed.")
         sys.exit(0)
     try:
-        git("add", str(GRADLE))
-        git("commit", "-m", f"Release {new}\n\n{notes}")
+        # naming the file keeps anything else already staged out of the release commit
+        git("commit", "-m", f"Release {new}\n\n{notes}", "--", str(GRADLE))
         git("push", "origin", "HEAD:main")
     except subprocess.CalledProcessError as e:
-        sys.exit(f"git failed: {e.stderr or e.stdout}")
+        sys.exit(
+            f"git failed: {e.stderr or e.stdout}\n"
+            "If the release commit was made and only the push failed, don't run this again: "
+            "run `git pull --rebase origin main`, then `git push origin HEAD:main`."
+        )
     print(f"Released v{new}. GitHub is building it now (Actions tab); phones will offer it in a few minutes.")

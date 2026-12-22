@@ -7,6 +7,13 @@ on:
     branches-ignore: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: screens-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   screens:
     runs-on: ubuntu-latest

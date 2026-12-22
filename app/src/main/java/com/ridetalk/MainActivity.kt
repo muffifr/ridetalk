@@ -1,5 +1,6 @@
 package com.ridetalk
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -68,12 +69,27 @@ class MainActivity : ComponentActivity() {
         prefs = AppPrefs(this)
         partners = PartnerStore(this)
         linkOn = prefs.linkOn
+        permsDeniedBefore = savedInstanceState?.getBoolean(KEY_PERMS_DENIED) == true
         if (PocService.lines.value.isEmpty()) {
             PocService.log("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         }
         refresh()
         if (savedInstanceState == null && phoneState?.permsGranted != true) askPermissions.launch(PhoneState.neededPermissions())
         setContent { RideTalkTheme { App() } }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_PERMS_DENIED, permsDeniedBefore)
+    }
+
+    /**
+     * For when a screen goes away, maybe with the app already in the background: Android 12+ then refuses (crashes)
+     * startForegroundService, but the ride service is already in the foreground, so a plain start still reaches it.
+     */
+    private fun sendOnLeave(action: String) {
+        runCatching { startService(Intent(this, RideService::class.java).setAction(action)) }
+            .onFailure { PocService.log("Couldn't reach the ride service: $it") }
     }
 
     private fun refresh() {
@@ -92,6 +108,9 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun App() {
         var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+        /** Where Back goes: Pair and Helmet check open from both Home and Settings. */
+        var cameFrom by rememberSaveable { mutableStateOf(Screen.Home) }
+        var wasBusy by rememberSaveable { mutableStateOf(false) }
         val phase by PocService.phase.collectAsStateWithLifecycle()
         val route by PocService.audioRoute.collectAsStateWithLifecycle()
         val lines by PocService.lines.collectAsStateWithLifecycle()
@@ -118,10 +137,17 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(permsGranted, hasPartners) {
             if (permsGranted && hasPartners) RideService.send(this@MainActivity, RideService.ACTION_ARM)
         }
-        // A ride or test call takes over the screen whatever page was open.
-        LaunchedEffect(busy) { if (busy) screen = Screen.Home }
+        // A ride or test call takes over the screen whatever page was open, once: not again after a rotation.
+        LaunchedEffect(busy) {
+            if (busy && !wasBusy) screen = Screen.Home
+            wasBusy = busy
+        }
+        fun goTo(next: Screen) {
+            if (next != screen) cameFrom = screen // a double tap must not make a page its own Back target
+            screen = next
+        }
         fun back() {
-            screen = if (screen == Screen.Log) Screen.Settings else Screen.Home
+            screen = if (screen == Screen.Settings) Screen.Home else cameFrom
         }
         BackHandler(enabled = screen != Screen.Home) { back() }
 
@@ -129,7 +155,7 @@ class MainActivity : ComponentActivity() {
             title = screen.title,
             isHome = screen == Screen.Home,
             onBack = { back() },
-            onOpenSettings = { screen = Screen.Settings },
+            onOpenSettings = { goTo(Screen.Settings) },
         ) { inner ->
             val state = phoneState ?: return@AppFrame
             val body = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp)
@@ -151,7 +177,7 @@ class MainActivity : ComponentActivity() {
                     permsDeniedBefore = permsDeniedBefore,
                     onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
                     onHangUp = { PocService.send(this, PocService.ACTION_HANG_UP) },
-                    onPair = { screen = Screen.Pair },
+                    onPair = { goTo(Screen.Pair) },
                     onStartRide = { RideService.send(this, RideService.ACTION_START_RIDE) },
                     onHangUpRide = { RideService.send(this, RideService.ACTION_HANG_UP) },
                     linkOn = linkOn,
@@ -164,8 +190,8 @@ class MainActivity : ComponentActivity() {
                         linkOn = false
                         RideService.send(this, RideService.ACTION_DISCONNECT)
                     },
-                    onOpenSettings = { screen = Screen.Settings },
-                    onOpenHelmetCheck = { screen = Screen.HelmetCheck },
+                    onOpenSettings = { goTo(Screen.Settings) },
+                    onOpenHelmetCheck = { goTo(Screen.HelmetCheck) },
                     modifier = body.verticalScroll(rememberScrollState()),
                 )
                 Screen.Settings -> SettingsScreen(
@@ -174,21 +200,23 @@ class MainActivity : ComponentActivity() {
                     partners = partnerList,
                     riding = riding,
                     onKeepScreenOnChanged = { applyKeepScreenOn(busy) },
-                    onNameChanged = { RideService.send(this, RideService.ACTION_ARM) },
-                    onPair = { screen = Screen.Pair },
+                    onNameChanged = { sendOnLeave(RideService.ACTION_ARM) },
+                    onPair = { goTo(Screen.Pair) },
                     onForgetPartner = { p ->
                         RideService.forget(this, p)
                         partnerList = partnerList.filter { it.deviceId != p.deviceId }
                     },
-                    onOpenLog = { screen = Screen.Log },
-                    onOpenHelmetCheck = { screen = Screen.HelmetCheck },
+                    onOpenLog = { goTo(Screen.Log) },
+                    onOpenHelmetCheck = { goTo(Screen.HelmetCheck) },
                     modifier = body.verticalScroll(rememberScrollState()),
                 )
                 Screen.Pair -> {
                     var confirmed by remember { mutableStateOf(false) }
                     DisposableEffect(Unit) {
-                        RideService.send(this@MainActivity, RideService.ACTION_PAIR)
-                        onDispose { if (!confirmed) RideService.send(this@MainActivity, RideService.ACTION_PAIR_STOP) }
+                        // Rotating keeps the search going: a partner who already tapped Confirm no longer announces
+                        // itself, so a fresh search would never find it again.
+                        if (RideService.pairCandidates.value.isEmpty()) RideService.send(this@MainActivity, RideService.ACTION_PAIR)
+                        onDispose { if (!confirmed && !isChangingConfigurations) sendOnLeave(RideService.ACTION_PAIR_STOP) }
                     }
                     PairScreen(
                         myId = partners.myDeviceId(),
@@ -217,5 +245,9 @@ class MainActivity : ComponentActivity() {
                 Screen.Log -> LogScreen(lines, onClear = { PocService.lines.value = emptyList() }, modifier = body)
             }
         }
+    }
+
+    private companion object {
+        const val KEY_PERMS_DENIED = "perms_denied_before"
     }
 }
