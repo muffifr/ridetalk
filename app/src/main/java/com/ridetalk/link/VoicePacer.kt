@@ -9,6 +9,9 @@ package com.ridetalk.link
  * unconfirmed message is more than [MAX_LAG_MS] old, or while more messages are under way than the link
  * delivers in good time ([Link.window]): a gap now instead of everything late from then on.
  *
+ * A link that merely answers slowly must never lose voice: up to a second there and back was seen on real
+ * phones over Wi-Fi, with room to spare. So the limits are far above that, and only stop a delay that grows.
+ *
  * Links are named by endpoint. Thread-safe: voice is sent from the mic and the network thread.
  */
 class VoicePacer(private val now: () -> Long) {
@@ -34,11 +37,16 @@ class VoicePacer(private val now: () -> Long) {
     var skipped = 0
         private set
 
-    private var lastSkipAt = Long.MIN_VALUE
+    private var lastSlowAt = Long.MIN_VALUE
 
-    /** A link was behind in the last [SLOW_FOR_MS]. */
+    /** How long the last confirmation took, there and back, for the Test log. */
     @get:Synchronized
-    val slow: Boolean get() = skipped > 0 && now() - lastSkipAt < SLOW_FOR_MS
+    var roundTripMs = 0L
+        private set
+
+    /** A link was slow in the last [SLOW_FOR_MS]. */
+    @get:Synchronized
+    val slow: Boolean get() = lastSlowAt != Long.MIN_VALUE && now() - lastSlowAt < SLOW_FOR_MS
 
     /** [ep] confirms voice, so it also understands packed voice: both came in the same version. */
     @Synchronized
@@ -54,7 +62,7 @@ class VoicePacer(private val now: () -> Long) {
         // One message a second still goes out, so a confirmation that got lost can't silence the ride.
         if (behind && t - l.lastSentAt < PROBE_MS) {
             skipped++
-            lastSkipAt = t
+            lastSlowAt = t
             return false
         }
         l.waiting.addLast(Sent(a.seq, a.speaker, t))
@@ -71,13 +79,16 @@ class VoicePacer(private val now: () -> Long) {
         val i = l.waiting.indexOfFirst { it.seq == h.seq && it.speaker == h.speaker }
         if (i < 0) return
         val sentAt = l.waiting[i].at
+        val underWay = l.waiting.size
         repeat(i + 1) { l.waiting.removeFirst() }
         val lag = now() - sentAt
+        roundTripMs = lag
+        if (lag > SLOW_LAG_MS) lastSlowAt = now()
         if (lag <= GOOD_LAG_MS) {
-            l.window = minOf(l.window + 2, MAX_WINDOW)
-        } else if (lag > SLOW_LAG_MS && sentAt >= l.shrunkAt) {
+            l.window = minOf(l.window + i + 1, MAX_WINDOW)
+        } else if (lag > MAX_LAG_MS && sentAt >= l.shrunkAt) {
             // Once per round: what was sent before the last cut says nothing about the smaller window.
-            l.window = (l.window * GOOD_LAG_MS / lag).toInt().coerceAtLeast(MIN_WINDOW)
+            l.window = (underWay * GOOD_LAG_MS / lag).toInt().coerceAtLeast(MIN_WINDOW)
             l.shrunkAt = now()
         }
     }
@@ -108,17 +119,17 @@ class VoicePacer(private val now: () -> Long) {
     companion object {
         /**
          * Longest wait for a confirmation (there and back, plus [CONFIRM_MS]) before voice is left out.
-         * Well above a normal round trip, even over Bluetooth, so a healthy link never loses any.
          */
-        const val MAX_LAG_MS = 400L
+        const val MAX_LAG_MS = 1_500L
         const val CONFIRM_MS = 50L
-        private const val GOOD_LAG_MS = 200L
-        private const val SLOW_LAG_MS = 300L
-        /** Room for a 200 ms round trip of 10 ms messages. */
-        private const val START_WINDOW = 20
-        private const val MIN_WINDOW = 2
+        private const val GOOD_LAG_MS = 1_000L
+        /** From here on voice goes out in fewer, longer messages. */
+        private const val SLOW_LAG_MS = 500L
+        /** [MAX_LAG_MS] of 20 ms messages. */
+        private const val START_WINDOW = 75
+        private const val MIN_WINDOW = 10
         /** Three voices in 20 ms messages for [MAX_LAG_MS], and some. */
-        private const val MAX_WINDOW = 80
+        private const val MAX_WINDOW = 240
         /** Long enough that a slow link doesn't switch back and forth all the time. */
         private const val SLOW_FOR_MS = 30_000L
         private const val PROBE_MS = 1_000L

@@ -111,9 +111,10 @@ class RideControllerTest {
         assertTrue("audio+" in p.calls)
 
         p.sent.clear()
-        c.capturedFrame(ByteArray(640)); c.capturedFrame(ByteArray(640))
-        val seqs = p.sent.map { (it as Msg.Audio).seq }
-        assertEquals(listOf(seqs[0], seqs[0] + 1), seqs)
+        repeat(4) { c.capturedFrame(ByteArray(320)) }
+        val sent = p.sent.map { it as Msg.Audio }
+        assertEquals(listOf(640, 640), sent.map { it.pcm.size })
+        assertEquals(sent[0].seq + 2, sent[1].seq)
 
         val played = mutableListOf<Int>()
         c.remoteAudio("sam", Msg.Audio(7, 3, Msg.speakerOf("sam"), ByteArray(640))) { played += it.seq }
@@ -130,9 +131,9 @@ class RideControllerTest {
         p.linkSlow = true
         repeat(8) { c.capturedFrame(ByteArray(320)) }
         p.linkSlow = false
-        c.capturedFrame(ByteArray(320))
+        repeat(2) { c.capturedFrame(ByteArray(320)) }
         val sent = p.sent.map { it as Msg.Audio }
-        assertEquals(listOf(1280, 1280, 320), sent.map { it.pcm.size })
+        assertEquals(listOf(1280, 1280, 640), sent.map { it.pcm.size })
         assertEquals(listOf(0, 4, 8), sent.map { it.seq - sent[0].seq })
     }
 
@@ -143,7 +144,7 @@ class RideControllerTest {
         c.linkUp("sam", true); c.remote("sam", Msg.Start(7, "Sam")); runCurrent()
         assertEquals(State.WaitingForPartner, c.ui.value.state)
         p.sent.clear()
-        c.capturedFrame(ByteArray(640))
+        repeat(2) { c.capturedFrame(ByteArray(640)) }
         assertTrue(p.sent.isEmpty())
     }
 

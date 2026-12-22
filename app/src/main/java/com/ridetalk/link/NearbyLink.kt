@@ -86,6 +86,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     private val pacer = VoicePacer(android.os.SystemClock::elapsedRealtime)
     /** Voice messages not sent because a link was too slow to carry them in time. */
     val voiceSkipped: Int get() = pacer.skipped
+    /** How long voice and its confirmation last took, there and back. */
+    val roundTripMs: Long get() = pacer.roundTripMs
     /** A link can't keep up: send fewer, longer voice messages. */
     val slow: Boolean get() = pacer.slow
     /** This phone asked to join someone, so it is a guest and takes no other links. */
