@@ -32,6 +32,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.ridetalk.audio.RideVolumes
 import kotlinx.coroutines.delay
 
@@ -61,11 +64,14 @@ fun RideVolumeCard(modifier: Modifier = Modifier) {
 private fun VolumeRow(label: String, icon: ImageVector, volumes: RideVolumes, kind: RideVolumes.Kind) {
     var value by remember { mutableFloatStateOf(volumes.percent(kind).toFloat()) }
     var dragging by remember { mutableStateOf(false) }
-    // Follow the phone's volume keys too.
-    LaunchedEffect(kind) {
-        while (true) {
-            delay(1_000)
-            if (!dragging) value = volumes.percent(kind).toFloat()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Follow the phone's volume keys too, while the screen is showing (not all ride long in a pocket).
+    LaunchedEffect(kind, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                if (!dragging) value = volumes.percent(kind).toFloat()
+                delay(1_000)
+            }
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

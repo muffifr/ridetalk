@@ -57,6 +57,8 @@ object EndpointInfo {
         if (info == null) return null
         val bar = info.indexOf('|')
         if (bar <= 0) return null
+        // A tab or line break would corrupt the saved partner list, a comma the saved group.
+        if (info.substring(0, bar).any { it.isISOControl() || it == ',' }) return null
         val f = info.substring(bar + 1).split(PIC_SEP)
         val p = Partner(info.substring(0, bar), f[0].ifBlank { "Rider" }, ProfilePic.decode(f.getOrNull(1)) ?: ProfilePic())
         val mode = f.getOrNull(2).orEmpty()
@@ -91,7 +93,7 @@ object EndpointInfo {
  */
 object PartnerList {
     fun encode(list: List<Partner>): String = list.joinToString("\n") {
-        "${it.deviceId}\t${it.name.replace('\t', ' ').replace('\n', ' ')}\t${it.pic.encode()}"
+        "${it.deviceId}\t${it.name.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')}\t${it.pic.encode()}"
     }
 
     fun decode(s: String?): List<Partner> = s.orEmpty().lines().mapNotNull { line ->

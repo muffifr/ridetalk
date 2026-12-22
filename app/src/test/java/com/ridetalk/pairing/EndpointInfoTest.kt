@@ -29,6 +29,7 @@ class EndpointInfoTest {
         assertNull(EndpointInfo.parse(null))
         assertNull(EndpointInfo.parse("no-bar"))
         assertNull(EndpointInfo.parse("|name"))
+        assertNull(EndpointInfo.parse("id\tx\nid2|name"))
     }
 
     private fun phone(id: String, invites: List<String>, linked: Boolean = false) =

@@ -30,6 +30,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +61,7 @@ fun SettingsScreen(
     var keepOn by remember { mutableStateOf(prefs.keepScreenOn) }
     var name by remember { mutableStateOf(prefs.myName) }
     var pic by remember { mutableStateOf(prefs.myPic) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     if (picking) {
         PicPickerDialog(
             name = name.ifBlank { "?" },
@@ -74,7 +76,9 @@ fun SettingsScreen(
     }
     var confirmForget by remember { mutableStateOf<com.ridetalk.pairing.Partner?>(null) }
     // The partner's phone learns the new name when the link is set up again.
-    DisposableEffect(Unit) { onDispose { if (partners.isNotEmpty() && !riding) onNameChanged() } }
+    // Judged when leaving, not when opened: a ride the partner started meanwhile must not lose its link.
+    val announce by rememberUpdatedState(partners.isNotEmpty() && !riding)
+    DisposableEffect(Unit) { onDispose { if (announce) onNameChanged() } }
     confirmForget?.let { p ->
         AlertDialog(
             onDismissRequest = { confirmForget = null },
@@ -100,7 +104,7 @@ fun SettingsScreen(
                         Modifier.size(22.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(Icons.Filled.Edit, contentDescription = "Profile picture", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 TextField(
