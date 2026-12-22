@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -119,6 +120,7 @@ private fun linkedDistance(radius: Dp) = max(radius * 0.8f, ME_RING / 2 + NODE /
  * This phone in the middle with its devices around it, like Huawei's Super Device panel: linked ones move
  * in and are joined by a line. [onPartner] connects a partner who isn't linked, [onMute] (during a ride)
  * mutes a rider for everyone, [onMuteMic] this phone's own mic (a tap on the middle), and [onAdd] adds a new one.
+ * [onMyPic] and [onHelmetPic] (between calls) change the picture of this phone and of the helmet.
  */
 @Composable
 fun RiderNetwork(
@@ -131,6 +133,9 @@ fun RiderNetwork(
     modifier: Modifier = Modifier,
     micMuted: Boolean = false,
     onMuteMic: ((Boolean) -> Unit)? = null,
+    onMyPic: (() -> Unit)? = null,
+    helmetPic: ProfilePic? = null,
+    onHelmetPic: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val linkedColor = LocalStatusColors.current.readyStrong
@@ -174,16 +179,18 @@ fun RiderNetwork(
             nodes.forEachIndexed { i, n ->
                 key(n.id) {
                     val muted = n.rider?.muted == true
+                    val isHelmet = n.rider == null && n.partner == null
                     val tap: (() -> Unit)? = when {
+                        isHelmet -> onHelmetPic
                         n.partner != null -> ({ onPartner(n.partner) })
                         n.rider?.canMute == true && onMute != null -> ({ onMute(n.rider, !muted) })
                         else -> null
                     }
-                    val action = if (n.partner != null) "Connect" else if (muted) "Unmute" else "Mute"
-                    val badge = @Composable { MicBadge(muted) }
+                    val action = if (isHelmet) "Change icon" else if (n.partner != null) "Connect" else if (muted) "Unmute" else "Mute"
+                    val badge = @Composable { if (isHelmet) EditBadge() else MicBadge(muted) }
                     NetworkSpot(
                         n.name, "${n.name}, ${n.detail}", angles[i], { reach[i].value }, labelHeight, tap, action,
-                        dim = n.link == NodeLink.Off, badge = badge.takeIf { muted || (onMute != null && n.rider?.canMute == true) },
+                        dim = n.link == NodeLink.Off, badge = badge.takeIf { (isHelmet && onHelmetPic != null) || muted || (onMute != null && n.rider?.canMute == true) },
                     ) {
                         val ring = when (n.link) {
                             NodeLink.Linked -> linkedColor
@@ -196,6 +203,8 @@ fun RiderNetwork(
                                     n.name, 46.dp, pic = n.rider?.pic ?: n.partner?.pic,
                                     modifier = Modifier.alpha(if (n.link == NodeLink.Off) 0.55f else 1f),
                                 )
+                            } else if (helmetPic != null) {
+                                Avatar(n.name, 46.dp, pic = helmetPic)
                             } else {
                                 Icon(RideIcons.Headset, contentDescription = null, tint = cs.onSurface, modifier = Modifier.size(28.dp))
                             }
@@ -213,12 +222,16 @@ fun RiderNetwork(
             Box(
                 Modifier.clip(CircleShape).background(cs.surfaceContainer)
                     .then(
-                        if (onMuteMic == null) Modifier
-                        else Modifier.clickable(onClickLabel = if (micMuted) "Unmute me" else "Mute me", role = Role.Button) { onMuteMic(!micMuted) },
+                        when {
+                            onMuteMic != null -> Modifier.clickable(onClickLabel = if (micMuted) "Unmute me" else "Mute me", role = Role.Button) { onMuteMic(!micMuted) }
+                            onMyPic != null -> Modifier.clickable(onClickLabel = "Change your picture", role = Role.Button, onClick = onMyPic)
+                            else -> Modifier
+                        },
                     )
                     .semantics(mergeDescendants = true) { contentDescription = "This phone, $me" + if (micMuted) ", muted" else "" },
             ) { Avatar(me, ME, ring = if (micMuted) cs.error else cs.primary, pic = myPic) }
             if (onMuteMic != null) Box(Modifier.offset(30.dp, 30.dp)) { MicBadge(micMuted, 32.dp) }
+            else if (onMyPic != null) Box(Modifier.offset(30.dp, 30.dp)) { EditBadge() }
         }
     }
 }
@@ -237,6 +250,16 @@ private fun MicBadge(muted: Boolean, size: Dp = 24.dp) {
             tint = if (muted) cs.onError else cs.onSurface, modifier = Modifier.size(size * 0.6f),
         )
     }
+}
+
+/** Shows that a tap on the picture changes it. */
+@Composable
+private fun EditBadge() {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(24.dp).background(cs.surfaceContainer, CircleShape).padding(2.dp).background(cs.surfaceContainerHigh, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Filled.Edit, contentDescription = null, tint = cs.onSurface, modifier = Modifier.size(13.dp)) }
 }
 
 /** A round picture at [angle] and [distance] from the middle, with its name on the side away from the middle. */

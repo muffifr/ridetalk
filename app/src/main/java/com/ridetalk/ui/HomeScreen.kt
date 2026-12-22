@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ridetalk.pairing.Partner
+import com.ridetalk.pairing.PicColor
+import com.ridetalk.pairing.PicIcon
 import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.service.RideUiState
 import com.ridetalk.service.Rider
@@ -177,6 +180,10 @@ fun HomeScreen(
     /** This rider, in the middle of the network picture. */
     myName: String,
     myPic: ProfilePic,
+    /** The picture chosen for the helmet that's connected now. */
+    helmetPic: ProfilePic? = null,
+    onMyPic: (ProfilePic) -> Unit = {},
+    onHelmetPic: (String, ProfilePic) -> Unit = { _, _ -> },
     /** Every saved partner. */
     partners: List<Partner> = emptyList(),
     onConnectTo: (Partner) -> Unit = {},
@@ -210,6 +217,17 @@ fun HomeScreen(
     fun pick(p: Partner) = if (linkOn && ride.riders.isNotEmpty()) picked = p else onConnectTo(p)
     picked?.let { p -> AddOrSwitchDialog(p, ride, onAddRider, onConnectTo, onDismiss = { picked = null }) }
 
+    var pickingMine by rememberSaveable { mutableStateOf(false) }
+    if (pickingMine) PicPickerDialog(myName, myPic, { pickingMine = false; onMyPic(it) }, { pickingMine = false })
+    /** The helmet whose picture is being chosen. */
+    var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
+    pickingFor?.let { h ->
+        PicPickerDialog(
+            h, helmetPic ?: ProfilePic(PicIcon.Headset, PicColor.Slate), { pickingFor = null; onHelmetPic(h, it) }, { pickingFor = null },
+            title = "Helmet icon", note = "Only this phone shows it. Each helmet keeps its own.",
+        )
+    }
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(4.dp))
         RideHero(
@@ -222,6 +240,10 @@ fun HomeScreen(
                     onMute = onMute.takeIf { riding },
                     micMuted = ride.micMuted,
                     onMuteMic = onMuteMic.takeIf { riding },
+                    // Between calls only: on the road a stray tap shouldn't open a picker.
+                    onMyPic = { pickingMine = true }.takeIf { !busy },
+                    helmetPic = helmetPic,
+                    onHelmetPic = { pickingFor = state.helmet?.name }.takeIf { !busy },
                     onAdd = onPair.takeIf { !busy && state.missing.isEmpty() },
                 )
                 if (riding) MuteAll(ride, onMuteAll)

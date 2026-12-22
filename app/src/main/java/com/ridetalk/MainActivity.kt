@@ -162,49 +162,65 @@ class MainActivity : ComponentActivity() {
             val state = phoneState ?: return@AppFrame
             val body = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp)
             when (screen) {
-                Screen.Home -> HomeScreen(
-                    state = state,
-                    phase = phase,
-                    route = route,
-                    ride = ride,
-                    // Linked, the ride knows everyone, also riders only the host has saved.
-                    partner = ride.partnerName.takeIf { linkOn && ride.linkUp } ?: groupName(group.map { it.name }),
-                    myName = prefs.myName,
-                    myPic = prefs.myPic,
-                    partners = partnerList,
-                    onAddRider = { RideService.addRider(this, it) },
-                    onSaveRider = { RideService.saveRider(this, it.id) },
-                    onRemoveRider = { RideService.removeRider(this, it.id) },
-                    onMuteMic = { RideService.setMicMuted(this, it) },
-                    onMuteAll = { RideService.setAllMuted(this, it) },
-                    onMute = { r, on -> RideService.setMuted(this, r.id, on) },
-                    onConnectTo = { p ->
-                        group = listOf(p)
-                        linkOn = true
-                        RideService.connect(this, p)
-                    },
-                    permsDeniedBefore = permsDeniedBefore,
-                    onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
-                    onHangUp = { PocService.send(this, PocService.ACTION_HANG_UP) },
-                    onPair = { goTo(Screen.Pair) },
-                    onStartRide = { RideService.send(this, RideService.ACTION_START_RIDE) },
-                    onHangUpRide = { RideService.send(this, RideService.ACTION_HANG_UP) },
-                    linkOn = linkOn,
-                    onConnect = {
-                        linkOn = true
-                        // The whole group again, not just the first of them.
-                        prefs.linkOn = true
-                        RideService.send(this, RideService.ACTION_ARM)
-                    },
-                    onDisconnect = {
-                        prefs.linkOn = false
-                        linkOn = false
-                        RideService.send(this, RideService.ACTION_DISCONNECT)
-                    },
-                    onOpenSettings = { goTo(Screen.Settings) },
-                    onOpenHelmetCheck = { goTo(Screen.HelmetCheck) },
-                    modifier = body.verticalScroll(rememberScrollState()),
-                )
+                Screen.Home -> {
+                    var myPic by remember { mutableStateOf(prefs.myPic) }
+                    val helmet = state.helmet?.name
+                    var helmetPic by remember(helmet) { mutableStateOf(helmet?.let(prefs::helmetPic)) }
+                    HomeScreen(
+                        state = state,
+                        phase = phase,
+                        route = route,
+                        ride = ride,
+                        // Linked, the ride knows everyone, also riders only the host has saved.
+                        partner = ride.partnerName.takeIf { linkOn && ride.linkUp } ?: groupName(group.map { it.name }),
+                        myName = prefs.myName,
+                        myPic = myPic,
+                        onMyPic = {
+                            prefs.myPic = it
+                            myPic = it
+                            // Links again, which is how the others get to see it.
+                            if (partnerList.isNotEmpty()) RideService.send(this, RideService.ACTION_ARM)
+                        },
+                        helmetPic = helmetPic,
+                        onHelmetPic = { h, pic ->
+                            prefs.setHelmetPic(h, pic)
+                            if (h == helmet) helmetPic = pic
+                        },
+                        partners = partnerList,
+                        onAddRider = { RideService.addRider(this, it) },
+                        onSaveRider = { RideService.saveRider(this, it.id) },
+                        onRemoveRider = { RideService.removeRider(this, it.id) },
+                        onMuteMic = { RideService.setMicMuted(this, it) },
+                        onMuteAll = { RideService.setAllMuted(this, it) },
+                        onMute = { r, on -> RideService.setMuted(this, r.id, on) },
+                        onConnectTo = { p ->
+                            group = listOf(p)
+                            linkOn = true
+                            RideService.connect(this, p)
+                        },
+                        permsDeniedBefore = permsDeniedBefore,
+                        onAskPermissions = { askPermissions.launch(PhoneState.neededPermissions()) },
+                        onHangUp = { PocService.send(this, PocService.ACTION_HANG_UP) },
+                        onPair = { goTo(Screen.Pair) },
+                        onStartRide = { RideService.send(this, RideService.ACTION_START_RIDE) },
+                        onHangUpRide = { RideService.send(this, RideService.ACTION_HANG_UP) },
+                        linkOn = linkOn,
+                        onConnect = {
+                            linkOn = true
+                            // The whole group again, not just the first of them.
+                            prefs.linkOn = true
+                            RideService.send(this, RideService.ACTION_ARM)
+                        },
+                        onDisconnect = {
+                            prefs.linkOn = false
+                            linkOn = false
+                            RideService.send(this, RideService.ACTION_DISCONNECT)
+                        },
+                        onOpenSettings = { goTo(Screen.Settings) },
+                        onOpenHelmetCheck = { goTo(Screen.HelmetCheck) },
+                        modifier = body.verticalScroll(rememberScrollState()),
+                    )
+                }
                 Screen.Settings -> SettingsScreen(
                     prefs = prefs,
                     state = state,

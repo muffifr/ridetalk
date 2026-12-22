@@ -96,11 +96,12 @@ class ScreenShots {
     }
 
     @Composable
-    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true) =
+    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true, helmetPic: com.ridetalk.pairing.ProfilePic? = null) =
         AppFrame("RideTalk", isHome = true, onBack = {}, onOpenSettings = {}) { inner ->
             HomeScreen(
                 state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner,
                 myName = "Ali", myPic = com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Helmet, com.ridetalk.pairing.PicColor.Lime),
+                helmetPic = helmetPic,
                 partners = if (partner == null) emptyList() else saved,
                 permsDeniedBefore = false,
                 onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
@@ -114,6 +115,17 @@ class ScreenShots {
     @Test fun home_disconnected() = shot("home_disconnected") { Home(ready, RideUiState(State.Idle, false, null), linkOn = false) }
 
     @Test fun home_ready() = shot("home_ready") { Home(ready) }
+
+    @Test fun home_helmet_icon() = shot("home_helmet_icon") {
+        Home(ready, helmetPic = com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Helmet, com.ridetalk.pairing.PicColor.Orange))
+    }
+
+    @Test fun helmet_picker() = shot("helmet_picker") {
+        com.ridetalk.ui.PicPickerDialog(
+            "Cardo Packtalk", com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Helmet, com.ridetalk.pairing.PicColor.Orange), {}, {},
+            title = "Helmet icon", note = "Only this phone shows it. Each helmet keeps its own.",
+        )
+    }
 
     @Test fun home_live() = shot("home_live") { Home(ready, RideUiState(State.Live, true, "Sara", riders(RiderLink.InRide))) }
 
