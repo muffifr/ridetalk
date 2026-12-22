@@ -23,6 +23,12 @@ sealed class Msg {
     data class Riders(val riders: List<Rider>, override val rideId: Long = 0) : Msg()
 
     /**
+     * Rider [from] saved rider [to] as a partner, and hopes [to] does the same: only then can the two connect.
+     * Goes through the host, like everything between two guests. Not about one ride.
+     */
+    data class Save(val from: String, val to: String, override val rideId: Long = 0) : Msg()
+
+    /**
      * 16 kHz mono PCM16 voice: one or more 10 ms frames, [seq] being the first one's number.
      * [speaker] says whose voice it is ([speakerOf]), since a host passes on its group's voices.
      */
@@ -39,6 +45,7 @@ sealed class Msg {
  * Wire format: 1 type byte, 8-byte ride id (big-endian), then the payload.
  * Audio payload = 4-byte seq + 4-byte speaker + PCM bytes. Start payload = UTF-8 name.
  * Riders payload = UTF-8 lines of id, name, picture code and link state, separated by tabs.
+ * Save payload = UTF-8 ids of who saved and who was saved, separated by a tab.
  */
 object Protocol {
     private const val START: Byte = 1
@@ -51,6 +58,7 @@ object Protocol {
     private const val BYE: Byte = 8
     private const val AUDIO: Byte = 9
     private const val RIDERS: Byte = 10
+    private const val SAVE: Byte = 11
     private const val HEADER = 9
 
     fun encode(m: Msg): ByteArray = when (m) {
@@ -69,6 +77,10 @@ object Protocol {
                 "${it.id}\t${it.name.replace('\t', ' ').replace('\n', ' ')}\t${it.pic.encode()}\t${it.link.name}"
             }.toByteArray(Charsets.UTF_8)
             header(RIDERS, m.rideId, lines.size).put(lines).array()
+        }
+        is Msg.Save -> {
+            val ids = "${m.from}\t${m.to}".toByteArray(Charsets.UTF_8)
+            header(SAVE, m.rideId, ids.size).put(ids).array()
         }
         is Msg.Audio -> header(AUDIO, m.rideId, 8 + m.pcm.size).putInt(m.seq).putInt(m.speaker).put(m.pcm).array()
     }
@@ -93,6 +105,10 @@ object Protocol {
                 Msg.Audio(id, seq, speaker, b.copyOfRange(HEADER + 8, b.size))
             }
             RIDERS -> Msg.Riders(String(b, HEADER, b.size - HEADER, Charsets.UTF_8).lines().mapNotNull(::rider), id)
+            SAVE -> {
+                val f = String(b, HEADER, b.size - HEADER, Charsets.UTF_8).split('\t')
+                if (f.size == 2) Msg.Save(f[0], f[1], id) else null
+            }
             else -> null
         }
     }

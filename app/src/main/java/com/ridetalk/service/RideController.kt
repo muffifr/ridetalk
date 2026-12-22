@@ -30,6 +30,8 @@ data class Rider(
     val pic: ProfilePic = ProfilePic(),
     val link: RiderLink = RiderLink.Searching,
     val muted: Boolean = false,
+    /** They saved this rider as a partner during this call or an earlier one, so saving them back is enough to connect. */
+    val savedYou: Boolean = false,
 )
 
 /** What the app screen shows about rides. */
@@ -46,7 +48,8 @@ data class RideUiState(
     /** This rider muted their own mic: nobody hears them. */
     val micMuted: Boolean = false,
 ) {
-    val canAddRider: Boolean get() = riders.size < MAX_RIDERS - 1 && (hosting || (riders.size == 1 && state == State.Idle))
+    /** In a pair either rider can: a guest who adds someone links again as the host. */
+    val canAddRider: Boolean get() = riders.size < MAX_RIDERS - 1 && (hosting || riders.size == 1)
 }
 
 /** "Sam", "Sam and Omar", "Sam, Omar and Lina"; null for nobody. */
@@ -85,6 +88,8 @@ class RideController(
     private val config: () -> Config?,
     private val myId: String,
     private val newRideId: () -> Long = { Random.nextLong(1, Long.MAX_VALUE) },
+    /** Whether a rider is in this phone's partner list. */
+    private val isSaved: (String) -> Boolean = { false },
     /** Step-by-step ride log, for the Test log screen. */
     private val log: (String) -> Unit = {},
 ) {
@@ -108,6 +113,8 @@ class RideController(
     /** What the host last said about the group; empty on the host itself. */
     private var roster = emptyList<Rider>()
     private var sentRoster = emptyList<Rider>()
+    /** Riders who told us they saved this phone as a partner. */
+    private val savedBy = mutableSetOf<String>()
 
     // About the current ride:
     /** Riders this ride includes who haven't hung up. */
@@ -193,6 +200,12 @@ class RideController(
         publish()
     }
 
+    /** This rider saved [id], another guest, as a partner: tells them, so they can do the same. */
+    fun partnerSaved(id: String) = post {
+        if (!hosting) ports.send(linked.toSet(), Msg.Save(myId, id))
+        publish()
+    }
+
     /** Linked to [id]; [asHost]: they connected to us. */
     fun linkUp(id: String, asHost: Boolean) = post {
         hosting = asHost
@@ -232,6 +245,7 @@ class RideController(
             if (!hosting) roster = m.riders.filter { it.id != myId && it.id != from }
             return@post sync()
         }
+        if (m is Msg.Save) return@post saved(from, m)
         var s = session
         if (s != null && m is Msg.Start && m.rideId != s.rideId) {
             if (hosting) return@post invite(setOf(from)) // our ride is on: they join it instead of theirs
@@ -271,6 +285,18 @@ class RideController(
             is Msg.Unhold -> { held -= from; sync() }
             else -> run(s, Event.Remote(m))
         }
+    }
+
+    private fun saved(from: String, m: Msg.Save) {
+        if (hosting) {
+            // Pass it on, but only in the sender's own name.
+            if (m.from == from && m.to in linked) ports.send(setOf(m.to), m)
+            return
+        }
+        if (m.to != myId || !savedBy.add(m.from)) return
+        // Saved them before this: say so, or their phone would keep waiting for it. Once only, or it never ends.
+        if (isSaved(m.from)) ports.send(linked.toSet(), Msg.Save(myId, m.from))
+        publish()
     }
 
     /** A rider's voice, on the link's thread: passed on by the host, and played at once while this ride is live. */
@@ -379,7 +405,7 @@ class RideController(
             }
             Rider(p.deviceId, p.name, p.pic, link, p.deviceId in muted)
         }
-        return mine + roster.filter { r -> mine.none { it.id == r.id } }.map { it.copy(muted = it.id in muted) }
+        return mine + roster.filter { r -> mine.none { it.id == r.id } }.map { it.copy(muted = it.id in muted, savedYou = it.id in savedBy) }
     }
 
     private fun uiState(): RideUiState {

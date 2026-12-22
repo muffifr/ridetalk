@@ -169,6 +169,7 @@ fun HomeScreen(
     partners: List<Partner> = emptyList(),
     onConnectTo: (Partner) -> Unit = {},
     onAddRider: (Partner) -> Unit = {},
+    onSaveRider: (Rider) -> Unit = {},
     onRemoveRider: (Rider) -> Unit = {},
     onMute: (Rider, Boolean) -> Unit = { _, _ -> },
     onMuteMic: (Boolean) -> Unit = {},
@@ -245,7 +246,7 @@ fun HomeScreen(
             }
         }
         if (riding) {
-            RidersOnRide(ride, partners, onMute, onAddRider)
+            RidersOnRide(ride, partners, onMute, onSaveRider, onAddRider, onPair)
             RideVolumeCard()
         }
         if (riding || testCall) return@Column

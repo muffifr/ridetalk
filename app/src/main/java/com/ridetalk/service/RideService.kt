@@ -79,7 +79,7 @@ class RideService : Service() {
         link = NearbyLink(this, store.myDeviceId())
         route = HelmetRoute(this, PocService::log)
         volumes = RideVolumes(this, PocService::log)
-        controller = RideController(scope, Ports(), ::config, store.myDeviceId(), log = PocService::log)
+        controller = RideController(scope, Ports(), ::config, store.myDeviceId(), isSaved = { store.find(it) != null }, log = PocService::log)
         // During a ride only its own riders may link: another partner would take over while it reconnects.
         link.savedPartner = { id -> if (rideActive()) null else store.find(id) }
         link.onMsg = { from, m ->
@@ -160,6 +160,11 @@ class RideService : Service() {
                     arm()
                 }
             }
+            ACTION_SAVE_RIDER -> ui.value.riders.firstOrNull { it.id == intent.getStringExtra(EXTRA_ID) }?.let { r ->
+                PocService.log("Saved ${r.name} as a partner")
+                store.save(Partner(r.id, r.name, r.pic))
+                controller.partnerSaved(r.id)
+            }
             ACTION_REMOVE_RIDER -> intent.getStringExtra(EXTRA_ID)?.let { id ->
                 PocService.log("Remove ${store.find(id)?.name} tapped")
                 store.removeFromGroup(id)
@@ -177,35 +182,33 @@ class RideService : Service() {
                 linkError.value = null
                 pairing.value = true
                 found.value = emptyList()
-                // Pairing uses the radio: tell a linked partner we're going, so their phone disconnects too.
-                val wait = if (link.isUp) BYE_MS else 0L
+                // During a ride the call goes on. Otherwise pairing takes the radio: tell a linked partner we're going,
+                // so their phone disconnects too.
+                pairingInRide = link.isUp && rideActive()
+                val wait = if (link.isUp && !pairingInRide) BYE_MS else 0L
                 if (wait > 0) link.send(link.linkedIds, Msg.Bye())
                 main.postDelayed({
-                    if (pairing.value) link.startPairing(prefs.myName, prefs.myPic) {
+                    if (pairing.value) link.startPairing(prefs.myName, prefs.myPic, keepLinks = pairingInRide) {
                         found.value = it
                         if (it.isNotEmpty()) linkError.value = null
                     }
                 }, wait)
             }
-            ACTION_PAIR_STOP -> {
-                pairing.value = false
-                found.value = emptyList()
-                link.stop()
-                arm()
-            }
+            ACTION_PAIR_STOP -> endPairing()
             ACTION_CONFIRM_PAIR -> {
                 val id = intent.getStringExtra(EXTRA_ID)
                 val name = intent.getStringExtra(EXTRA_NAME)
                 if (id != null && name != null) {
-                    store.set(Partner(id, name, ProfilePic.decode(intent.getStringExtra(EXTRA_PIC)) ?: ProfilePic()))
+                    val p = Partner(id, name, ProfilePic.decode(intent.getStringExtra(EXTRA_PIC)) ?: ProfilePic())
+                    if (pairingInRide) {
+                        store.save(p)
+                        if (ui.value.canAddRider) store.addToGroup(id)
+                    } else store.set(p)
                     prefs.linkOn = true
                     controller.partnerChanged()
                     PocService.log("Paired with $name")
                 }
-                pairing.value = false
-                found.value = emptyList()
-                link.stop()
-                arm()
+                endPairing()
             }
             ACTION_DISCONNECT -> {
                 // The rider turned the link off: end any ride (telling the partner), then say goodbye
@@ -236,6 +239,17 @@ class RideService : Service() {
         // The action may have changed what the notification says (pairing, disconnected) without a ride event.
         updateNotification(ui.value)
         return START_STICKY
+    }
+
+    /** The pairing screen was opened during a ride: the call goes on, and whoever is paired joins it. */
+    private var pairingInRide = false
+
+    private fun endPairing() {
+        pairing.value = false
+        found.value = emptyList()
+        if (pairingInRide) link.endPairing() else link.stop()
+        pairingInRide = false
+        arm()
     }
 
     private fun rideActive() = ui.value.state != State.Idle
@@ -456,6 +470,7 @@ class RideService : Service() {
         const val ACTION_DISCONNECT = "com.ridetalk.ride.DISCONNECT"
         const val ACTION_CONNECT = "com.ridetalk.ride.CONNECT"
         const val ACTION_ADD_RIDER = "com.ridetalk.ride.ADD_RIDER"
+        const val ACTION_SAVE_RIDER = "com.ridetalk.ride.SAVE_RIDER"
         const val ACTION_REMOVE_RIDER = "com.ridetalk.ride.REMOVE_RIDER"
         const val ACTION_MUTE = "com.ridetalk.ride.MUTE"
         const val ACTION_MUTE_MIC = "com.ridetalk.ride.MUTE_MIC"
@@ -496,6 +511,9 @@ class RideService : Service() {
 
         /** Add the saved partner [p] to the group; during a ride they join it as soon as they're linked. */
         fun addRider(context: Context, p: Partner) = sendFor(context, ACTION_ADD_RIDER, p.deviceId)
+
+        /** Put [riderId], someone on this ride, in this phone's partner list. */
+        fun saveRider(context: Context, riderId: String) = sendFor(context, ACTION_SAVE_RIDER, riderId)
 
         /** Take [riderId] out of the group. They stay a saved partner. */
         fun removeRider(context: Context, riderId: String) = sendFor(context, ACTION_REMOVE_RIDER, riderId)

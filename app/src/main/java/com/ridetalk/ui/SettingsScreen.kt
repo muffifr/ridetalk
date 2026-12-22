@@ -127,7 +127,7 @@ fun SettingsScreen(
             if (partners.isEmpty()) {
                 SettingRow("Partner", "Not paired yet. Tap to pair with their phone.", RideIcons.LinkOff, onClick = onPair)
             } else {
-                SettingRow("Pair a new partner", if (riding) "After this ride." else "Your saved partners stay.", RideIcons.Link, enabled = !riding, onClick = onPair)
+                SettingRow("Pair a new partner", if (riding) "During a ride, pair from the ride screen." else "Your saved partners stay.", RideIcons.Link, enabled = !riding, onClick = onPair)
             }
         }
         if (partners.isNotEmpty()) Section("Saved partners") {

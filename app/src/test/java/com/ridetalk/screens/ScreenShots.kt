@@ -59,6 +59,21 @@ class ScreenShots {
 
     @Test fun home_mic_muted() = shot("home_mic_muted") { Home(ready, groupRide.copy(micMuted = true), partner = groupRide.partnerName) }
 
+    /** A guest in a pair can add riders too. */
+    @Test fun home_pair_add() = shot("home_pair_add") {
+        Home(ready, RideUiState(State.Live, true, "Sara", riders(RiderLink.InRide), hosting = false))
+    }
+
+    /** On a call with two riders this phone never paired with. */
+    @Test fun home_save_riders() = shot("home_save_riders") {
+        val others = listOf(Rider("x", "Bilal", link = RiderLink.InRide), Rider("y", "Hamza", link = RiderLink.InRide, savedYou = true))
+        Home(ready, RideUiState(State.Live, true, "Sara, Bilal and Hamza", riders(RiderLink.InRide) + others, hosting = false), partner = "Sara, Bilal and Hamza")
+    }
+
+    @Test fun home_group_guest() = shot("home_group_guest") {
+        Home(ready, RideUiState(State.Live, true, "Sara and Omar", riders(RiderLink.InRide, 2), hosting = false), partner = "Sara and Omar")
+    }
+
     @Test fun home_group_live() = shot("home_group_live") { Home(ready, groupRide, partner = groupRide.partnerName) }
 
     @Test

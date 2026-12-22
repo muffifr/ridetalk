@@ -91,9 +91,15 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
     // ---- pairing ----
 
-    /** Lists RideTalk phones that are also on their pairing screen. [onFound] gets the full list each time. */
-    fun startPairing(name: String, pic: ProfilePic, onFound: (List<Partner>) -> Unit) {
-        stop()
+    /**
+     * Lists RideTalk phones that are also on their pairing screen. [onFound] gets the full list each time.
+     * With [keepLinks] a ride goes on meanwhile; finish with [endPairing] then, not [stop].
+     */
+    fun startPairing(name: String, pic: ProfilePic, keepLinks: Boolean, onFound: (List<Partner>) -> Unit) {
+        if (keepLinks) {
+            stopSearching()
+            dropPending()
+        } else stop()
         myName = name
         myPic = pic
         pairing = onFound
@@ -101,6 +107,17 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         onFound(emptyList())
         pairSearch.run()
         onLog("Pairing: searching")
+    }
+
+    /** Back from pairing during a ride: the links are still there, and missing riders are looked for again. */
+    fun endPairing() {
+        if (pairing == null) return
+        main.removeCallbacks(pairSearch)
+        pairing = null
+        pairFound.clear()
+        client.stopAdvertising()
+        client.stopDiscovery()
+        search()
     }
 
     /** Tried again after a failure, so switching Bluetooth on with the pairing screen open is enough. */
@@ -215,7 +232,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
     /** Announce this phone and, until someone is linked, look for others too. A guest does neither. */
     private fun search() {
-        if (searching || guest || (wanted.isEmpty() && !free)) return
+        if (searching || pairing != null || guest || (wanted.isEmpty() && !free)) return
         if (links.isNotEmpty() && links.values.containsAll(wanted.keys)) return
         searching = true
         if (searchSince == 0L) searchSince = android.os.SystemClock.elapsedRealtime()
@@ -398,7 +415,11 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             val id = links[endpointId] ?: return
             onLog("Link to ${wanted[id]?.name} lost")
             unlinked(endpointId, id)
-            // Announce again, now that someone is missing.
+            // Announce again, now that someone is missing. The ride matters more than pairing someone new.
+            if (pairing != null) {
+                endPairing()
+                onError("The link to the ride dropped, so pairing stopped while the phones find each other. Go back and try again.")
+            }
             stopSearching()
             search()
         }

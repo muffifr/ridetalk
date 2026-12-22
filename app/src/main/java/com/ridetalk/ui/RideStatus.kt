@@ -70,6 +70,13 @@ fun heroPill(
     }
 }
 
+/** What a rider's row says about saving them as a partner; null when there is nothing to say. Both have to save. */
+fun saveDetail(r: Rider, saved: Boolean, justSaved: Boolean): String? = when {
+    !saved && r.savedYou -> "Saved you. Tap Save to save them too."
+    justSaved && !r.savedYou -> "Saved. They need to tap Save too."
+    else -> null
+}
+
 /** The line under a rider's name, for riders in the group. [riding]: a ride is on. */
 fun riderDetail(r: Rider, riding: Boolean): String = when (r.link) {
     RiderLink.Searching -> "Looking for their phone"
