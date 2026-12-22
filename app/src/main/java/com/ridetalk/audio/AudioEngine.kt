@@ -38,9 +38,7 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
     /** One rider's incoming voice. */
     private class Voice {
         val jitter = JitterBuffer(
-            targetFrames = 3, minTarget = 2,
-            // Room for the bursts of a busy radio: throwing them away would cut words. Pauses win the delay back.
-            maxTarget = 30, maxFrames = 60, frameBytes = FRAME_BYTES,
+            targetFrames = 3, minTarget = 2, maxTarget = 12, maxFrames = 20, frameBytes = FRAME_BYTES,
             // Adapt every 0.5 s; shrink the cushion after 5 s without a late frame.
             windowPops = 50, calmWindows = 10, frameMs = FRAME_MS,
         )

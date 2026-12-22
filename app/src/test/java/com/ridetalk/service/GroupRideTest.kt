@@ -35,6 +35,7 @@ class GroupRideTest {
         override fun startAudio() { audioOn = true }
         override fun stopAudio() { audioOn = false }
         override fun playTone(t: Tone) {}
+        override val framesPerMessage = 2
         override fun send(to: Collection<String>, m: Msg) {
             for (t in to) if (t in links) phones.getValue(t).receive(id, Protocol.decode(Protocol.encode(m))!!)
         }

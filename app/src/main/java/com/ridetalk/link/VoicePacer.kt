@@ -52,15 +52,15 @@ class VoicePacer(private val now: () -> Long) {
     @Synchronized
     fun confirms(ep: String): Boolean = links[ep]?.confirms == true
 
-    /** Whether [a] should go out to [ep] now. When true, it counts as sent. */
+    /** Whether [a] should go out to [ep] now; [always]: it does, and is only timed. When true, it counts as sent. */
     @Synchronized
-    fun maySend(ep: String, a: Msg.Audio): Boolean {
+    fun maySend(ep: String, a: Msg.Audio, always: Boolean = false): Boolean {
         val l = links.getOrPut(ep) { Link() }
         val t = now()
         val oldest = l.waiting.firstOrNull()
         val behind = l.confirms && oldest != null && (t - oldest.at > MAX_LAG_MS || l.waiting.size >= l.window)
         // One message a second still goes out, so a confirmation that got lost can't silence the ride.
-        if (behind && t - l.lastSentAt < PROBE_MS) {
+        if (behind && !always && t - l.lastSentAt < PROBE_MS) {
             skipped++
             lastSlowAt = t
             return false
@@ -122,6 +122,8 @@ class VoicePacer(private val now: () -> Long) {
          */
         const val MAX_LAG_MS = 1_500L
         const val CONFIRM_MS = 50L
+        /** In a pair confirmations only measure the link, for the Test log. */
+        const val PAIR_CONFIRM_MS = 1_000L
         private const val GOOD_LAG_MS = 1_000L
         /** From here on voice goes out in fewer, longer messages. */
         private const val SLOW_LAG_MS = 500L

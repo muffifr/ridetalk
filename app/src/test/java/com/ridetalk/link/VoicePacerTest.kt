@@ -131,6 +131,20 @@ class VoicePacerTest {
     }
 
     @Test
+    fun pair_isTimedButNeverHeldBack() {
+        pacer.maySend("b", voice(0), always = true)
+        pacer.heard("b", Msg.Heard(1, 0, 7))
+        pacer.maySend("b", voice(1), always = true)
+        t = 5_000
+        assertEquals(true, pacer.maySend("b", voice(2), always = true))
+        t = 5_010
+        assertEquals(true, pacer.maySend("b", voice(3), always = true))
+        assertEquals(0, pacer.skipped)
+        pacer.heard("b", Msg.Heard(1, 1, 7))
+        assertEquals(5_010, pacer.roundTripMs)
+    }
+
+    @Test
     fun oneSlowRider_doesNotHoldBackTheOther() {
         for (ep in listOf("slow", "fast")) {
             pacer.maySend(ep, voice(0))

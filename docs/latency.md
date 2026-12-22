@@ -19,6 +19,10 @@ v0.2.8 cut roughly 40–50 ms from what we control (10 ms frames, smaller cushio
 
 Before this, the plan used a fixed 3-frame (60 ms) jitter buffer and a default `AudioTrack` queue, which is often 80–200 ms on its own, plus a playback thread paced by a 20 ms timer that drifts and stacks up delay.
 
+## Two phones: the original system
+
+Since 0.3.4 a ride between two phones runs as it did in 0.2.11 (the user's decision, after 0.3.0-0.3.3 were seconds late on real phones): `Strategy.P2P_POINT_TO_POINT`, one raw 10 ms frame per message, nothing held back. Only once a second the other phone confirms a message, to show the round trip in the Test log. The star, packed voice and `VoicePacer` below are for three or four riders. Adding a third rider therefore relinks everyone.
+
 ## Rules for the Nearby link (Task 5, `NearbyLink`)
 
 These matter more than anything in the audio code:

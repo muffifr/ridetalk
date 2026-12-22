@@ -276,6 +276,17 @@ class RideService : Service() {
             return
         }
         when {
+            // Two phones talk over a link that can't take a third: tell the other one, then start over as a group.
+            want.size > 1 && link.isUp && link.isPair -> {
+                PocService.log("Switching to a group link")
+                leaving = true
+                link.send(link.linkedIds, Msg.Riders(want.map { Rider(it.deviceId, it.name, it.pic) }))
+                main.postDelayed({
+                    leaving = false
+                    link.stop()
+                    arm()
+                }, BYE_MS)
+            }
             want.isNotEmpty() -> {
                 calls.start()
                 // A new name or picture alone means linking again: not in the middle of a ride.
@@ -357,7 +368,7 @@ class RideService : Service() {
         override fun disconnect() = stopRoute()
 
         override fun send(to: Collection<String>, m: Msg) = link.send(to, m)
-        override val linkSlow get() = link.slow
+        override val framesPerMessage get() = link.framesPerMessage
 
         override fun startAudio() {
             audio?.stop()
