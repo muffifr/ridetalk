@@ -127,6 +127,18 @@ class ScreenShots {
         )
     }
 
+    @Test fun sheet_riders() = shot("sheet_riders") {
+        androidx.compose.foundation.layout.Column(
+            Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+        ) {
+            com.ridetalk.ui.RidersOnRide(
+                RideUiState(State.Live, true, "Sara and Hamza", riders(RiderLink.InRide) + Rider("y", "Hamza", link = RiderLink.InRide, savedYou = true)),
+                saved, {}, {}, {},
+            )
+            com.ridetalk.ui.RideVolumeCard()
+        }
+    }
+
     @Test fun home_live() = shot("home_live") { Home(ready, RideUiState(State.Live, true, "Sara", riders(RiderLink.InRide))) }
 
     @Test fun home_reconnecting() = shot("home_reconnecting") { Home(ready, RideUiState(State.Reconnecting, false, "Sara", riders(RiderLink.Searching))) }

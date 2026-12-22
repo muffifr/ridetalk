@@ -161,8 +161,8 @@ fun RiderNetwork(
 
         Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
             Canvas(Modifier.matchParentSize()) {
-                // With devices only at the sides the picture is too low for whole circles.
-                if (tallest > 0.5f) for (r in listOf(near, radius)) drawCircle(cs.outlineVariant, r.toPx(), style = Stroke(1.dp.toPx()))
+                // With devices only at the sides the picture is too low for a whole circle.
+                if (tallest > 0.5f) drawCircle(cs.outlineVariant, near.toPx(), style = Stroke(1.dp.toPx()))
                 nodes.forEachIndexed { i, n ->
                     if (n.link == NodeLink.Off) return@forEachIndexed
                     val d = reach[i].value.toPx()
@@ -170,7 +170,7 @@ fun RiderNetwork(
                     val dash = 8.dp.toPx()
                     drawLine(
                         if (n.link == NodeLink.Linked) linkedColor else searchingColor,
-                        center, end, strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round,
+                        center, end, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round,
                         pathEffect = if (n.link == NodeLink.Linked) null
                         else PathEffect.dashPathEffect(floatArrayOf(dash, dash), -march.value * dash * 2),
                     )
@@ -187,17 +187,17 @@ fun RiderNetwork(
                         else -> null
                     }
                     val action = if (isHelmet) "Change icon" else if (n.partner != null) "Connect" else if (muted) "Unmute" else "Mute"
-                    val badge = @Composable { if (isHelmet) EditBadge() else MicBadge(muted) }
+                    val badge = @Composable { if (isHelmet) EditBadge() else MutedBadge() }
                     NetworkSpot(
                         n.name, "${n.name}, ${n.detail}", angles[i], { reach[i].value }, labelHeight, tap, action,
-                        dim = n.link == NodeLink.Off, badge = badge.takeIf { (isHelmet && onHelmetPic != null) || muted || (onMute != null && n.rider?.canMute == true) },
+                        dim = n.link == NodeLink.Off, badge = badge.takeIf { (isHelmet && onHelmetPic != null) || muted },
                     ) {
                         val ring = when (n.link) {
                             NodeLink.Linked -> linkedColor
                             NodeLink.Searching -> searchingColor
                             NodeLink.Off -> cs.outlineVariant
                         }
-                        Box(Modifier.size(NODE).border(3.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(NODE).border(2.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
                             if (n.rider != null || n.partner != null) {
                                 Avatar(
                                     n.name, 46.dp, pic = n.rider?.pic ?: n.partner?.pic,
@@ -230,26 +230,19 @@ fun RiderNetwork(
                     )
                     .semantics(mergeDescendants = true) { contentDescription = "This phone, $me" + if (micMuted) ", muted" else "" },
             ) { Avatar(me, ME, ring = if (micMuted) cs.error else cs.primary, pic = myPic) }
-            if (onMuteMic != null) Box(Modifier.offset(30.dp, 30.dp)) { MicBadge(micMuted, 32.dp) }
+            if (micMuted) Box(Modifier.offset(30.dp, 30.dp)) { MutedBadge(32.dp) }
             else if (onMyPic != null) Box(Modifier.offset(30.dp, 30.dp)) { EditBadge() }
         }
     }
 }
 
-/** Shows that a tap on the picture mutes, and whether that mic is off. */
 @Composable
-private fun MicBadge(muted: Boolean, size: Dp = 24.dp) {
+private fun MutedBadge(size: Dp = 24.dp) {
     val cs = MaterialTheme.colorScheme
     Box(
-        Modifier.size(size).background(cs.surfaceContainer, CircleShape).padding(2.dp)
-            .background(if (muted) cs.error else cs.surfaceContainerHigh, CircleShape),
+        Modifier.size(size).background(cs.surface, CircleShape).padding(2.dp).background(cs.error, CircleShape),
         contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            if (muted) RideIcons.MicOff else RideIcons.Mic, contentDescription = null,
-            tint = if (muted) cs.onError else cs.onSurface, modifier = Modifier.size(size * 0.6f),
-        )
-    }
+    ) { Icon(RideIcons.MicOff, contentDescription = null, tint = cs.onError, modifier = Modifier.size(size * 0.6f)) }
 }
 
 /** Shows that a tap on the picture changes it. */

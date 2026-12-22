@@ -1,5 +1,6 @@
 package com.ridetalk.ui
 
+import com.ridetalk.service.RideUiState
 import com.ridetalk.service.Rider
 import com.ridetalk.service.RiderLink
 import com.ridetalk.session.State
@@ -49,5 +50,13 @@ class RideStatusTest {
         assertEquals("On a phone call", riderDetail(r.copy(link = RiderLink.OnHold), riding = true))
         assertEquals("Linked", riderDetail(r.copy(link = RiderLink.Linked), riding = false))
         assertEquals("Looking for their phone", riderDetail(r.copy(link = RiderLink.Searching), riding = false))
+    }
+
+    @Test
+    fun hangUpButton_saysWhoItEndsTheRideFor() {
+        val r = List(2) { Rider("$it", "R$it") }
+        assertEquals("Hang up", hangUpLabel(RideUiState(riders = r.take(1))))
+        assertEquals("End for all", hangUpLabel(RideUiState(riders = r)))
+        assertEquals("Leave", hangUpLabel(RideUiState(riders = r, hosting = false)))
     }
 }
