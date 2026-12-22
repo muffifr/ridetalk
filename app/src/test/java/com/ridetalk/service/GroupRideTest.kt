@@ -188,17 +188,19 @@ class GroupRideTest {
     }
 
     @Test
-    fun muteAll_byAnyone_andNobodyOpensAMicItsRiderClosed() = runTest {
+    fun muteAll_byAnyone_andAnyoneCanUnmute() = runTest {
         group()
         start("h")
-        phones.getValue("a").c.setMicMuted(true); runCurrent()
         for (by in listOf("h", "b")) {
+            phones.getValue("a").c.setMicMuted(true); runCurrent()
             phones.getValue(by).c.setAllMuted(true); runCurrent()
             assertMuted(*(phones.keys - by).toTypedArray())
-            assertTrue(phones.getValue("c").rider("a").selfMuted)
             phones.getValue(by).c.setAllMuted(false); runCurrent()
-            assertMuted("a")
+            assertMuted()
         }
+        phones.getValue("a").c.setMicMuted(true); runCurrent()
+        mute("a", by = "b", on = false)
+        assertMuted()
     }
 
     @Test

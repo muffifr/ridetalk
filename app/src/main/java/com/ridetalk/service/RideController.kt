@@ -32,11 +32,9 @@ data class Rider(
     val muted: Boolean = false,
     /** They saved this rider as a partner during this call or an earlier one, so saving them back is enough to connect. */
     val savedYou: Boolean = false,
-    /** They muted themselves, so only they can undo it. */
-    val selfMuted: Boolean = false,
 ) {
     /** Whether another rider can mute or unmute them now. */
-    val canMute: Boolean get() = !selfMuted && (link == RiderLink.InRide || link == RiderLink.OnHold)
+    val canMute: Boolean get() = link == RiderLink.InRide || link == RiderLink.OnHold
 }
 
 /** What the app screen shows about rides. */
@@ -192,10 +190,10 @@ class RideController(
         session?.let { run(it, e) }
     }
 
-    /** Mute or unmute rider [id] for everyone, for this ride. They can always unmute themselves. */
+    /** Mute or unmute rider [id] for everyone, for this ride. Any rider can undo any mute (the user's choice). */
     fun setMuted(id: String, on: Boolean) = post { mute(id, on) }
 
-    /** Mute or unmute everyone else at once. Those who muted themselves stay muted. */
+    /** Mute or unmute everyone else at once. */
     fun setAllMuted(on: Boolean) = post { riders().forEach { mute(it.id, on) } }
 
     /** Mute or unmute this rider's own mic, for this ride. */
@@ -210,9 +208,7 @@ class RideController(
     }
 
     private fun applyMute(who: String, by: String, on: Boolean) {
-        if (on) mutes.putIfAbsent(who, by)
-        // Nobody opens the mic of someone who closed it themselves.
-        else if (by == who || mutes[who] != who) mutes -= who
+        if (on) mutes.putIfAbsent(who, by) else mutes -= who
     }
 
     /** As the host: how it is with [who]'s mic. */
@@ -458,7 +454,7 @@ class RideController(
         return mine + roster.filter { r -> mine.none { it.id == r.id } }.map { it.copy(savedYou = it.id in savedBy).withMute() }
     }
 
-    private fun Rider.withMute() = copy(muted = id in mutes, selfMuted = mutes[id] == id)
+    private fun Rider.withMute() = copy(muted = id in mutes)
 
     private fun uiState(): RideUiState {
         val r = riders()
@@ -482,7 +478,7 @@ class RideController(
         )
         _ui.value = u
         if (hosting && linked.isNotEmpty()) {
-            val now = u.riders.map { it.copy(muted = false, selfMuted = false) }
+            val now = u.riders.map { it.copy(muted = false) }
             // A pair has nothing to tell, unless the group just shrank to one.
             if (now != sentRoster && (now.size > 1 || sentRoster.size > 1)) ports.send(linked.toSet(), Msg.Riders(now))
             sentRoster = now

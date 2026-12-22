@@ -82,6 +82,6 @@ fun saveDetail(r: Rider, saved: Boolean, justSaved: Boolean): String? = when {
 fun riderDetail(r: Rider, riding: Boolean): String = when (r.link) {
     RiderLink.Searching -> "Looking for their phone"
     RiderLink.Linked -> if (riding) "Linked, not in the ride" else "Linked"
-    RiderLink.InRide -> if (r.selfMuted) "Muted themselves" else if (r.muted) "Muted for everyone" else "In the ride"
+    RiderLink.InRide -> if (r.muted) "Muted" else "In the ride"
     RiderLink.OnHold -> "On a phone call"
 }
