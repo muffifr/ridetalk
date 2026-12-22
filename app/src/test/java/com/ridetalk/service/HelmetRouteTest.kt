@@ -34,7 +34,7 @@ class HelmetRouteTest {
 
     private fun device(type: Int) = AudioDeviceInfoBuilder.newBuilder().setType(type).build()
 
-    private fun wait(ms: Long) = ShadowLooper.idleMainLooper(ms, TimeUnit.MILLISECONDS)
+    private fun pass(ms: Long) = ShadowLooper.idleMainLooper(ms, TimeUnit.MILLISECONDS)
 
     @After
     fun tearDown() = route.stop()
@@ -84,7 +84,7 @@ class HelmetRouteTest {
         route.start()
         am.clearCommunicationDevice() // the link failed: Android is back on the phone's own sound
 
-        wait(HelmetRoute.CHECK_MS)
+        pass(HelmetRoute.CHECK_MS)
         assertEquals(helmet, am.communicationDevice)
     }
 
@@ -93,7 +93,7 @@ class HelmetRouteTest {
         phone.setAvailableCommunicationDevices(listOf(speaker, helmet))
         phone.lockCommunicationDevice(true)
         route.start()
-        wait(HelmetRoute.CHECK_MS * 20)
+        pass(HelmetRoute.CHECK_MS * 20)
         assertEquals(1 + HelmetRoute.MAX_RETRIES, routes.size)
     }
 
@@ -103,7 +103,7 @@ class HelmetRouteTest {
         route.start()
         route.stop()
         phone.addAvailableCommunicationDevice(helmet, true)
-        wait(HelmetRoute.CHECK_MS * 2)
+        pass(HelmetRoute.CHECK_MS * 2)
         assertNull(am.communicationDevice)
     }
 
