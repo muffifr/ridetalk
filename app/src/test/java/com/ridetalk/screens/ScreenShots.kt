@@ -74,6 +74,10 @@ class ScreenShots {
         Home(ready, RideUiState(State.Live, true, "Sara and Omar", riders(RiderLink.InRide, 2), hosting = false), partner = "Sara and Omar")
     }
 
+    @Test fun home_muted_by_other() = shot("home_muted_by_other") {
+        Home(ready, RideUiState(State.Live, true, "Sara", riders(RiderLink.InRide).map { it.copy(muted = true, selfMuted = true) }, micMuted = true, mutedBy = "Sara"))
+    }
+
     @Test fun home_group_live() = shot("home_group_live") { Home(ready, groupRide, partner = groupRide.partnerName) }
 
     @Test

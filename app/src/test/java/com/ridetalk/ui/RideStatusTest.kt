@@ -44,7 +44,9 @@ class RideStatusTest {
     fun riderRows() {
         val r = Rider("s", "Sam", link = RiderLink.InRide)
         assertEquals("In the ride", riderDetail(r, riding = true))
-        assertEquals("Muted for you", riderDetail(r.copy(muted = true), riding = true))
+        assertEquals("Muted for everyone", riderDetail(r.copy(muted = true), riding = true))
+        assertEquals("Muted themselves", riderDetail(r.copy(muted = true, selfMuted = true), riding = true))
+        assertTrue(rideHeadline(State.Live, "Sam", micMuted = true, mutedBy = "Sam")!!.detail.startsWith("Sam muted you"))
         assertEquals("On a phone call", riderDetail(r.copy(link = RiderLink.OnHold), riding = true))
         assertEquals("Linked", riderDetail(r.copy(link = RiderLink.Linked), riding = false))
         assertEquals("Looking for their phone", riderDetail(r.copy(link = RiderLink.Searching), riding = false))

@@ -131,6 +131,18 @@ private fun Hint(text: String) = Text(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
 )
 
+/** Under the network picture during a ride: how to mute there, and everyone at once in a group. */
+@Composable
+private fun MuteAll(ride: RideUiState, onMuteAll: (Boolean) -> Unit) {
+    Hint("Tap a picture to mute or unmute. You're in the middle.")
+    if (ride.riders.size < 2) return
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val button = Modifier.weight(1f).heightIn(min = 52.dp)
+        QuietButton("Mute all", { onMuteAll(true) }, button, enabled = ride.riders.any { it.canMute && !it.muted })
+        QuietButton("Unmute all", { onMuteAll(false) }, button, enabled = ride.riders.any { it.canMute && it.muted })
+    }
+}
+
 /** Where the sound goes during a ride: a quiet line under Hang up. */
 @Composable
 private fun AudioLine(state: PhoneState) {
@@ -172,6 +184,7 @@ fun HomeScreen(
     onSaveRider: (Rider) -> Unit = {},
     onRemoveRider: (Rider) -> Unit = {},
     onMute: (Rider, Boolean) -> Unit = { _, _ -> },
+    onMuteAll: (Boolean) -> Unit = {},
     onMuteMic: (Boolean) -> Unit = {},
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
@@ -188,7 +201,7 @@ fun HomeScreen(
     val riding = rideActive(ride.state)
     val testCall = phase != CallPhase.Idle
     val who = partner ?: ride.partnerName
-    val headline = rideHeadline(ride.state, who ?: "your partner", group = ride.riders.size > 1, hosting = ride.hosting, micMuted = ride.micMuted)
+    val headline = rideHeadline(ride.state, who ?: "your partner", group = ride.riders.size > 1, hosting = ride.hosting, micMuted = ride.micMuted, mutedBy = ride.mutedBy)
         ?: homeHeadline(phase, state, partner, ride.linkUp, route, linkOn = linkOn)
     val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp, ride.micMuted)
 
@@ -207,21 +220,19 @@ fun HomeScreen(
                     networkNodes(ride, partners, linkOn, state.helmet, busy),
                     onPartner = ::pick,
                     onMute = onMute.takeIf { riding },
+                    micMuted = ride.micMuted,
+                    onMuteMic = onMuteMic.takeIf { riding },
                     onAdd = onPair.takeIf { !busy && state.missing.isEmpty() },
                 )
+                if (riding) MuteAll(ride, onMuteAll)
             },
             pill = pill,
             headline = headline,
             live = riding || testCall,
         ) {
-            // During a ride (or the helmet test call) the screen is just the status, the mic and Hang up.
+            // During a ride (or the helmet test call) the screen is just the status and Hang up.
             when {
                 riding -> {
-                    BigActionButton(
-                        if (ride.micMuted) "Unmute me" else "Mute me",
-                        if (ride.micMuted) RideIcons.MicOff else RideIcons.Mic,
-                        onClick = { onMuteMic(!ride.micMuted) },
-                    )
                     BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUpRide, danger = true)
                     AudioLine(state)
                     QuietButton("End ride and disconnect", onDisconnect, Modifier.fillMaxWidth().heightIn(min = 52.dp))
@@ -246,7 +257,7 @@ fun HomeScreen(
             }
         }
         if (riding) {
-            RidersOnRide(ride, partners, onMute, onSaveRider, onAddRider, onPair)
+            RidersOnRide(ride, partners, onSaveRider, onAddRider, onPair)
             RideVolumeCard()
         }
         if (riding || testCall) return@Column

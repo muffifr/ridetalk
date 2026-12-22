@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
                     onSaveRider = { RideService.saveRider(this, it.id) },
                     onRemoveRider = { RideService.removeRider(this, it.id) },
                     onMuteMic = { RideService.setMicMuted(this, it) },
+                    onMuteAll = { RideService.setAllMuted(this, it) },
                     onMute = { r, on -> RideService.setMuted(this, r.id, on) },
                     onConnectTo = { p ->
                         group = listOf(p)

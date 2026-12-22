@@ -141,24 +141,110 @@ class GroupRideTest {
         assertEquals(RiderLink.Searching, phones.getValue("a").rider("c").link)
     }
 
+    private fun TestScope.mute(who: String, by: String, on: Boolean = true) {
+        phones.getValue(by).c.setMuted(who, on)
+        runCurrent()
+    }
+
+    private fun mutedOn(phone: String): Set<String> {
+        val ui = phones.getValue(phone).c.ui.value
+        return ui.riders.filter { it.muted }.map { it.id }.toSet() + (if (ui.micMuted) setOf(phone) else emptySet())
+    }
+
+    /** Every phone shows the same riders as muted, and nobody hears them. */
+    private fun TestScope.assertMuted(vararg who: String) {
+        val heard = talkRound()
+        for (p in phones.keys) {
+            assertEquals("shown on $p", who.toSet(), mutedOn(p))
+            assertEquals("heard by $p", phones.keys - p - who.toSet(), heard[p])
+        }
+    }
+
     @Test
-    fun mute_silencesOnePersonOnThisPhoneOnly() = runTest {
+    fun mute_isForEveryone_andTheyCanUnmuteThemselves() = runTest {
         group()
         start("h")
-        phones.getValue("a").c.setMuted("b", true) // a guest mutes another guest
-        phones.getValue("h").c.setMuted("c", true) // the host mutes a guest: the others must still hear them
-        runCurrent()
-        assertTrue(phones.getValue("a").rider("b").muted)
-        assertFalse(phones.getValue("c").rider("b").muted)
-        val heard = talkRound()
-        assertEquals(setOf("h", "c"), heard["a"])
-        assertEquals(setOf("a", "b"), heard["h"])
-        assertEquals(setOf("h", "a", "c"), heard["b"])
-        assertEquals(setOf("h", "a", "b"), heard["c"])
+        for ((by, who) in listOf("a" to "b", "h" to "c", "a" to "h")) {
+            mute(who, by)
+            assertMuted(who)
+            assertEquals(by.uppercase(), phones.getValue(who).c.ui.value.mutedBy)
+            phones.getValue(who).c.setMicMuted(false); runCurrent()
+            assertMuted()
+        }
+        mute("b", by = "a"); mute("b", by = "c", on = false)
+        assertMuted()
+    }
 
-        phones.getValue("a").c.setMuted("b", false); phones.getValue("h").c.setMuted("c", false)
+    @Test
+    fun mute_pair_bothWays() = runTest {
+        group(listOf("a"))
+        start("a")
+        for ((by, who) in listOf("a" to "h", "h" to "a")) {
+            mute(who, by)
+            assertMuted(who)
+            phones.getValue(who).c.setMicMuted(false); runCurrent()
+            assertMuted()
+        }
+    }
+
+    @Test
+    fun muteAll_byAnyone_andNobodyOpensAMicItsRiderClosed() = runTest {
+        group()
+        start("h")
+        phones.getValue("a").c.setMicMuted(true); runCurrent()
+        for (by in listOf("h", "b")) {
+            phones.getValue(by).c.setAllMuted(true); runCurrent()
+            assertMuted(*(phones.keys - by).toTypedArray())
+            assertTrue(phones.getValue("c").rider("a").selfMuted)
+            phones.getValue(by).c.setAllMuted(false); runCurrent()
+            assertMuted("a")
+        }
+    }
+
+    @Test
+    fun mute_andUnmuteAtTheSameMoment_everyoneEndsUpTheSame() = runTest {
+        group()
+        start("h")
+        mute("b", by = "a")
+        phones.getValue("b").c.setMicMuted(false)
+        phones.getValue("c").c.setMuted("b", true)
+        phones.getValue("a").c.setMuted("b", false)
         runCurrent()
-        assertEveryoneHearsEveryone(talkRound())
+        assertMuted(*mutedOn("h").toTypedArray())
+    }
+
+    @Test
+    fun mute_changedWhileOutOfRange_isRightAgainOnceBack() = runTest {
+        group()
+        start("h")
+        mute("a", by = "h"); mute("b", by = "h")
+        cut("h", "a")
+        mute("b", by = "h", on = false); mute("c", by = "h")
+        link("h", "a")
+        assertMuted("a", "c")
+        assertEquals("H", phones.getValue("a").c.ui.value.mutedBy)
+        cut("h", "a")
+        phones.getValue("a").c.setMicMuted(false); runCurrent()
+        link("h", "a")
+        assertMuted("c")
+    }
+
+    @Test
+    fun mutedRiderLeavesAndComesBack_isHeardAgain() = runTest {
+        group()
+        start("h")
+        mute("a", by = "b")
+        phones.getValue("a").c.hangUp(); runCurrent()
+        start("a")
+        assertMuted()
+    }
+
+    @Test
+    fun mute_inSomeoneElsesName_isIgnored() = runTest {
+        group()
+        start("h")
+        phones.getValue("h").c.remote("a", Msg.Mute(phones.getValue("h").c.liveRideId!!, "b", "c", true)); runCurrent()
+        assertMuted()
     }
 
     @Test
