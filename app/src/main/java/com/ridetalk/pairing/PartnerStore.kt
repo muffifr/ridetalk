@@ -41,6 +41,14 @@ class PartnerStore(context: Context) {
             .putString(KEY_CURRENT, partner.deviceId).apply()
     }
 
+    /** Saves [partner] (new or updated) and leaves the group as it is. */
+    @Synchronized
+    fun save(partner: Partner) {
+        // A phone with nobody chosen rides with the first one saved: write that down before the list changes.
+        p.edit().putString(KEY_CURRENT, group().joinToString(",") { it.deviceId })
+            .putString(KEY_LIST, PartnerList.encode(PartnerList.put(all(), partner))).apply()
+    }
+
     /** Adds a saved partner to the group, up to [MAX_RIDERS] with this phone. False when the group is full. */
     @Synchronized
     fun addToGroup(deviceId: String): Boolean {

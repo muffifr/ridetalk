@@ -30,6 +30,8 @@ data class Rider(
     val pic: ProfilePic = ProfilePic(),
     val link: RiderLink = RiderLink.Searching,
     val muted: Boolean = false,
+    /** They saved this rider as a partner during this call or an earlier one, so saving them back is enough to connect. */
+    val savedYou: Boolean = false,
 )
 
 /** What the app screen shows about rides. */
@@ -43,8 +45,11 @@ data class RideUiState(
     val riders: List<Rider> = emptyList(),
     /** The others link to this phone (or will); only the host adds or removes riders. */
     val hosting: Boolean = true,
+    /** This rider muted their own mic: nobody hears them. */
+    val micMuted: Boolean = false,
 ) {
-    val canAddRider: Boolean get() = riders.size < MAX_RIDERS - 1 && (hosting || (riders.size == 1 && state == State.Idle))
+    /** In a pair either rider can: a guest who adds someone links again as the host. */
+    val canAddRider: Boolean get() = riders.size < MAX_RIDERS - 1 && (hosting || riders.size == 1)
 }
 
 /** "Sam", "Sam and Omar", "Sam, Omar and Lina"; null for nobody. */
@@ -83,6 +88,8 @@ class RideController(
     private val config: () -> Config?,
     private val myId: String,
     private val newRideId: () -> Long = { Random.nextLong(1, Long.MAX_VALUE) },
+    /** Whether a rider is in this phone's partner list. */
+    private val isSaved: (String) -> Boolean = { false },
     /** Step-by-step ride log, for the Test log screen. */
     private val log: (String) -> Unit = {},
 ) {
@@ -106,6 +113,8 @@ class RideController(
     /** What the host last said about the group; empty on the host itself. */
     private var roster = emptyList<Rider>()
     private var sentRoster = emptyList<Rider>()
+    /** Riders who told us they saved this phone as a partner. */
+    private val savedBy = mutableSetOf<String>()
 
     // About the current ride:
     /** Riders this ride includes who haven't hung up. */
@@ -114,6 +123,7 @@ class RideController(
     private val joined = mutableSetOf<String>()
     private val held = mutableSetOf<String>()
     private val muted = mutableSetOf<String>()
+    private var micMuted = false
     /** The session was told the others are on hold. */
     private var allHeld = false
 
@@ -128,6 +138,7 @@ class RideController(
         /** Phones to send voice to. */
         val peers: Set<String>,
         val muted: Set<Int>,
+        val micMuted: Boolean,
         /** More than two riders: send 20 ms at a time, to halve the messages the host has to pass on. */
         val pairFrames: Boolean,
     )
@@ -181,6 +192,20 @@ class RideController(
         publish()
     }
 
+    /** Mute or unmute this rider's own mic, for this ride. */
+    fun setMicMuted(on: Boolean) = post {
+        if (session == null) return@post
+        micMuted = on
+        log(if (on) "Mic muted" else "Mic unmuted")
+        publish()
+    }
+
+    /** This rider saved [id], another guest, as a partner: tells them, so they can do the same. */
+    fun partnerSaved(id: String) = post {
+        if (!hosting) ports.send(linked.toSet(), Msg.Save(myId, id))
+        publish()
+    }
+
     /** Linked to [id]; [asHost]: they connected to us. */
     fun linkUp(id: String, asHost: Boolean) = post {
         hosting = asHost
@@ -220,6 +245,7 @@ class RideController(
             if (!hosting) roster = m.riders.filter { it.id != myId && it.id != from }
             return@post sync()
         }
+        if (m is Msg.Save) return@post saved(from, m)
         var s = session
         if (s != null && m is Msg.Start && m.rideId != s.rideId) {
             if (hosting) return@post invite(setOf(from)) // our ride is on: they join it instead of theirs
@@ -261,6 +287,18 @@ class RideController(
         }
     }
 
+    private fun saved(from: String, m: Msg.Save) {
+        if (hosting) {
+            // Pass it on, but only in the sender's own name.
+            if (m.from == from && m.to in linked) ports.send(setOf(m.to), m)
+            return
+        }
+        if (m.to != myId || !savedBy.add(m.from)) return
+        // Saved them before this: say so, or their phone would keep waiting for it. Once only, or it never ends.
+        if (isSaved(m.from)) ports.send(linked.toSet(), Msg.Save(myId, m.from))
+        publish()
+    }
+
     /** A rider's voice, on the link's thread: passed on by the host, and played at once while this ride is live. */
     fun remoteAudio(from: String, a: Msg.Audio, play: (Msg.Audio) -> Unit) {
         val w = wire
@@ -281,6 +319,10 @@ class RideController(
     /** A 10 ms mic frame, on the capture thread: sent at once while live, or in pairs in a bigger group. */
     fun capturedFrame(pcm: ByteArray) {
         val w = wire?.takeIf { it.live && it.peers.isNotEmpty() } ?: return
+        if (w.micMuted) {
+            waiting = null // else half a message from before the mute would go out after it
+            return
+        }
         val n = seq.getAndIncrement()
         val first = waiting?.takeIf { waitingSeq == n - 1 }
         waiting = null
@@ -363,12 +405,12 @@ class RideController(
             }
             Rider(p.deviceId, p.name, p.pic, link, p.deviceId in muted)
         }
-        return mine + roster.filter { r -> mine.none { it.id == r.id } }.map { it.copy(muted = it.id in muted) }
+        return mine + roster.filter { r -> mine.none { it.id == r.id } }.map { it.copy(muted = it.id in muted, savedYou = it.id in savedBy) }
     }
 
     private fun uiState(): RideUiState {
         val r = riders()
-        return RideUiState(session?.state ?: State.Idle, linked.isNotEmpty(), groupName(r.map { it.name }), r, hosting)
+        return RideUiState(session?.state ?: State.Idle, linked.isNotEmpty(), groupName(r.map { it.name }), r, hosting, micMuted)
     }
 
     /** Brings the screen, the audio threads and (on the host) the guests' lists up to date. */
@@ -384,6 +426,7 @@ class RideController(
             // A guest's voice reaches everyone through the host, even while the host is on a phone call.
             peers = if (hosting) talking.map { it.id }.toSet() else if (talking.isEmpty()) emptySet() else linked.toSet(),
             muted = muted.map(Msg::speakerOf).toSet(),
+            micMuted = micMuted,
             pairFrames = u.riders.count { it.link == RiderLink.InRide || it.link == RiderLink.OnHold } > 1,
         )
         _ui.value = u
@@ -437,6 +480,7 @@ class RideController(
             joined.clear()
             held.clear()
             muted.clear()
+            micMuted = false
             allHeld = false
         }
         publish()

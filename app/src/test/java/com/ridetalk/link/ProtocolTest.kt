@@ -51,6 +51,11 @@ class ProtocolTest {
     }
 
     @Test
+    fun save_roundTrip() {
+        assertEquals(Msg.Save("a-1", "b-2"), roundTrip(Msg.Save("a-1", "b-2")))
+    }
+
+    @Test
     fun decode_garbage_returnsNull() {
         assertNull(Protocol.decode(byteArrayOf()))
         assertNull(Protocol.decode(byteArrayOf(0x7F, 0, 0, 0, 0, 0, 0, 0, 1)))
