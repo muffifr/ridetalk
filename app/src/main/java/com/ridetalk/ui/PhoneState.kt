@@ -26,17 +26,19 @@ data class PhoneState(
     val missing: List<Missing> get() = preflight(wifiOn, bluetoothOn, locationOn, permsGranted, hasPartner = true)
 
     companion object {
-        fun neededPermissions(): Array<String> = buildList {
+        fun neededPermissions(sdk: Int = Build.VERSION.SDK_INT): Array<String> = buildList {
             add(Manifest.permission.RECORD_AUDIO)
             add(Manifest.permission.READ_PHONE_STATE)
-            if (Build.VERSION.SDK_INT >= 31) {
+            if (sdk >= 31) {
                 add(Manifest.permission.BLUETOOTH_CONNECT)
                 add(Manifest.permission.BLUETOOTH_SCAN)
                 add(Manifest.permission.BLUETOOTH_ADVERTISE)
             }
             // Finding the partner's phone needs location on Android 12L and older, "nearby devices" after.
-            if (Build.VERSION.SDK_INT <= 32) add(Manifest.permission.ACCESS_FINE_LOCATION)
-            if (Build.VERSION.SDK_INT >= 33) {
+            if (sdk <= 32) add(Manifest.permission.ACCESS_FINE_LOCATION)
+            // Android 12 and 12L ignore a request for precise location that doesn't also ask for approximate.
+            if (sdk in 31..32) add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (sdk >= 33) {
                 add(Manifest.permission.NEARBY_WIFI_DEVICES)
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }

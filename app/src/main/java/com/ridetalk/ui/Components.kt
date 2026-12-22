@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -294,7 +295,7 @@ fun SettingRow(
     val cs = MaterialTheme.colorScheme
     val click = when {
         !enabled -> Modifier
-        checked != null && onClick != null -> Modifier.clickable(role = Role.Switch, onClick = onClick)
+        checked != null && onClick != null -> Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = { onClick() })
         onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
         else -> Modifier
     }

@@ -67,6 +67,7 @@ class PocService : Service() {
     private fun start() {
         if (phase.value != CallPhase.Idle) return
         log("Test call: joining the helmet's call audio")
+        running = this
         route.start()
         audioRoute.value = route.current
         phase.value = CallPhase.Talking
@@ -108,7 +109,9 @@ class PocService : Service() {
                 log("Loopback on - speak, you should hear yourself 1 s later")
                 while (looping) {
                     val f = ByteArray(frameBytes)
-                    if (rec.read(f, 0, frameBytes) <= 0) continue
+                    val n = rec.read(f, 0, frameBytes)
+                    check(n >= 0) { "mic read failed ($n)" } // the error repeats: going on would spin
+                    if (n == 0) continue
                     delay.addLast(f)
                     if (delay.size > 50) track.write(agc.process(delay.removeFirst()), 0, frameBytes)
                     if (++frames % 150 == 0) log("Voice boost: %+.1f dB".format(agc.currentGainDb))
@@ -123,6 +126,7 @@ class PocService : Service() {
     }
 
     private fun finish() {
+        running = null
         looping = false
         loopThread = null
         main.removeCallbacksAndMessages(null)
@@ -153,6 +157,7 @@ class PocService : Service() {
         const val ACTION_START = "com.ridetalk.poc.START"
         const val ACTION_HANG_UP = "com.ridetalk.poc.HANG_UP"
         private const val CHANNEL = "poc"
+        private const val MAX_LINES = 2_000
 
         val lines = MutableStateFlow<List<String>>(emptyList())
         /** Where the helmet call is, for the home screen. */
@@ -161,8 +166,20 @@ class PocService : Service() {
         val audioRoute = MutableStateFlow<String?>(null)
         private val time = SimpleDateFormat("HH:mm:ss", Locale.US)
 
+        /** Called from any thread; [time] isn't thread-safe. Keeps the last [MAX_LINES]: the service runs for days. */
+        @Synchronized
         fun log(line: String) {
-            lines.value = lines.value + "${time.format(Date())}  $line"
+            lines.value = lines.value.takeLast(MAX_LINES - 1) + "${time.format(Date())}  $line"
+        }
+
+        /** The service while a test is on. */
+        @Volatile private var running: PocService? = null
+
+        /** A ride needs the helmet: end a test that is on, before the ride sets its own audio route. */
+        fun endForRide() {
+            val test = running ?: return
+            log("A ride started: test ended")
+            test.finish()
         }
 
         fun send(context: Context, action: String) {

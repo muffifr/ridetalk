@@ -17,70 +17,76 @@ import com.google.android.gms.nearby.connection.Payload
 import com.google.android.gms.nearby.connection.PayloadCallback
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
+import com.ridetalk.pairing.Announce
 import com.ridetalk.pairing.EndpointInfo
+import com.ridetalk.pairing.MAX_RIDERS
 import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.pairing.Partner
 
 /**
- * The offline link between the two phones, over Google Nearby Connections
+ * The offline links between the riders' phones, over Google Nearby Connections
  * (Bluetooth to find each other, then Wi-Fi Direct or hotspot when it can: see docs/latency.md).
+ *
+ * Links form a star (Strategy.P2P_STAR): one phone **hosts** and accepts the others; each **guest** is linked
+ * to the host only. The phone that asks becomes the guest, so [EndpointInfo.shouldJoin] decides who asks.
  *
  * Three modes, one at a time:
  * - **Pairing** ([startPairing]): both phones announce themselves on a separate service id and list
  *   who they see. Nothing connects; each rider confirms the 4-digit code on their own screen.
- * - **Armed** ([arm]): both phones look only for their stored partner, connect as soon as they see
- *   each other, and stay connected. If the link drops they search again and reconnect by themselves,
- *   retrying every [RETRY_MS].
+ * - **Armed** ([arm]): this phone wants a group of riders linked. It announces who it invites and looks for
+ *   them; if a link drops, both sides search again and reconnect by themselves, retrying every [RETRY_MS].
+ *   A host keeps announcing itself until everyone it wants is linked.
+ * - **Free** ([listen]): no group wanted. The phone joins the first saved partner that invites it, or accepts
+ *   one that asks, and then stays linked to them as if armed for them.
  *
  * Nearby sometimes goes quiet: a request whose answer never comes, or a search that stops reporting
  * phones. So a connect attempt gives up after [CONNECT_TIMEOUT_MS], and a search that has found nothing
  * for [REFRESH_MS] starts over.
- * - **Free** ([listen]): not linked to anyone. The phone only announces itself, marked free, and accepts
- *   the first saved partner that asks; it then stays linked to that partner as if armed for it.
- *
- * In every mode a saved partner ([savedPartner]) that asks while this phone isn't linked is accepted,
- * so either rider can connect to any of their saved partners at will.
  *
  * Every message, audio included, is its own BYTES payload (no STREAM payloads: they add delay).
- * All callbacks arrive on the main thread.
+ * All callbacks arrive on the main thread, and everything but [send] must be called on it.
  */
 class NearbyLink(context: Context, private val myDeviceId: String) {
 
     private val client = Nearby.getConnectionsClient(context.applicationContext)
     private val main = Handler(Looper.getMainLooper())
 
-    /** Every decoded message from the partner, audio included. */
-    var onMsg: (Msg) -> Unit = {}
-    var onLinkUp: () -> Unit = {}
-    var onLinkDown: () -> Unit = {}
+    /** Every decoded message, audio included, with the id of the linked rider it came from. */
+    var onMsg: (String, Msg) -> Unit = { _, _ -> }
+    /** Linked to a rider; true when this phone is the host. */
+    var onLinkUp: (String, Boolean) -> Unit = { _, _ -> }
+    var onLinkDown: (String) -> Unit = {}
     /** Diagnostics for the log screen. */
     var onLog: (String) -> Unit = {}
     /** Nearby refused to search or announce: a short reason for the screen. */
     var onError: (String) -> Unit = {}
+    /** A rider announced a new name or picture: the caller stores it. */
+    var onPartnerInfo: (Partner) -> Unit = {}
+    /** Looks up a saved partner by device id: only they may connect. */
+    var savedPartner: (String) -> Partner? = { null }
+    /** A saved partner outside the wanted group connected: the caller makes them the group. */
+    var onJoined: (Partner) -> Unit = {}
 
     private var myName = "Rider"
     private var myPic = ProfilePic()
-    /** The partner announced a new name or picture: the caller stores it. */
-    var onPartnerInfo: (Partner) -> Unit = {}
-    private var partner: Partner? = null
-    /** Looks up a saved partner by device id: only they may connect. */
-    var savedPartner: (String) -> Partner? = { null }
-    /** A saved partner other than the armed one connected (or any, while free): the caller makes it current. */
-    var onJoined: (Partner) -> Unit = {}
+    /** Riders to link with, by device id. Empty while free. */
+    private var wanted = LinkedHashMap<String, Partner>()
     private var free = false
-    /** Who is asking to connect, by endpoint, until the link is up. */
-    private val incoming = HashMap<String, Partner>()
     private var pairing: ((List<Partner>) -> Unit)? = null
     private val pairFound = LinkedHashMap<String, Partner>()
 
-    /** Partner's endpoint id while we can see it (armed). */
-    private var partnerEndpoint: String? = null
-    /** A connection is being set up (our request, or theirs that we accepted); the endpoint, or null. */
-    private var connectingTo: String? = null
-    private val connecting: Boolean get() = connectingTo != null
+    /** Phones seen while searching, by endpoint. */
+    private val seen = LinkedHashMap<String, Announce>()
+    /** Connections being set up (our request, or theirs that we accepted), each with its timeout. */
+    private val connecting = HashMap<String, Runnable>()
+    /** Who each of those is, once known, and whether this phone asked (so it joins as a guest). */
+    private val incoming = HashMap<String, Pair<Partner, Boolean>>()
+    /** Riders linked right now, endpoint to device id. Replaced, never changed, so any thread can read it. */
+    @Volatile private var links: Map<String, String> = emptyMap()
+    /** This phone asked to join someone, so it is a guest and takes no other links. */
+    private var guest = false
     /** When this search started, to log how long linking took. */
     private var searchSince = 0L
-    @Volatile private var connected: String? = null
     private var searching = false
 
     // ---- pairing ----
@@ -93,12 +99,23 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         pairing = onFound
         pairFound.clear()
         onFound(emptyList())
-        val info = EndpointInfo.format(myDeviceId, name, pic)
-        client.startAdvertising(info, PAIR_SERVICE, refuseAll, advertising())
-            .addOnFailureListener { fail("Pairing: can't announce this phone", it) }
-        client.startDiscovery(PAIR_SERVICE, pairDiscovery, discovery())
-            .addOnFailureListener { fail("Pairing: can't search", it) }
+        pairSearch.run()
         onLog("Pairing: searching")
+    }
+
+    /** Tried again after a failure, so switching Bluetooth on with the pairing screen open is enough. */
+    private val pairSearch: Runnable = Runnable {
+        if (pairing == null) return@Runnable
+        client.startAdvertising(EndpointInfo.format(myDeviceId, myName, myPic), PAIR_SERVICE, refuseAll, advertising())
+            .addOnFailureListener { pairFail("Pairing: can't announce this phone", it) }
+        client.startDiscovery(PAIR_SERVICE, pairDiscovery, discovery())
+            .addOnFailureListener { pairFail("Pairing: can't search", it) }
+    }
+
+    private fun pairFail(what: String, e: Exception) {
+        if (!fail(what, e) || pairing == null) return
+        main.removeCallbacks(pairSearch)
+        main.postDelayed(pairSearch, PAIR_RETRY_MS)
     }
 
     private val pairDiscovery = object : EndpointDiscoveryCallback() {
@@ -125,26 +142,47 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
     // ---- armed ----
 
-    /** Look for [p] and keep a link to it up until [stop]. */
-    fun arm(p: Partner, name: String, pic: ProfilePic) {
-        if (partner?.deviceId == p.deviceId && myName == name && myPic == pic && pairing == null && (searching || connected != null)) {
-            partner = p
+    /** Look for the riders in [group] and keep them linked until [stop]. */
+    fun arm(group: List<Partner>, name: String, pic: ProfilePic) {
+        val ids = group.map { it.deviceId }.toSet()
+        val going = pairing == null && !free && (searching || links.isNotEmpty())
+        if (going && myName == name && myPic == pic && ids == wanted.keys) {
+            wanted = group.associateByTo(LinkedHashMap()) { it.deviceId }
+            return
+        }
+        if (going && links.isNotEmpty() && !guest && ids != wanted.keys) {
+            // The host's group changed: keep the riders who stay.
+            myName = name
+            myPic = pic
+            wanted = group.associateByTo(LinkedHashMap()) { it.deviceId }
+            drop(links.values.filter { it !in ids })
+            onLog("Group is now ${names()}")
+            stopSearching()
+            search()
             return
         }
         stop()
-        partner = p
+        wanted = group.associateByTo(LinkedHashMap()) { it.deviceId }
         myName = name
         myPic = pic
-        onLog("Looking for ${p.name}")
+        onLog("Looking for ${names()}")
         search()
     }
 
-    val isUp: Boolean get() = connected != null
+    private fun names() = wanted.values.joinToString { it.name }
 
-    /** The partner the link is up with, or null. */
-    val linkedId: String? get() = if (connected != null) partner?.deviceId else null
+    /** The others link to this phone. */
+    val isHost: Boolean get() = !guest
 
-    /** Not linked to anyone: announce this phone as free and wait for a saved partner to connect. */
+    val isUp: Boolean get() = links.isNotEmpty()
+
+    /** Device ids of the riders this phone wants linked. */
+    val wantedIds: Set<String> get() = wanted.keys
+
+    /** Device ids of the riders linked right now. */
+    val linkedIds: Set<String> get() = links.values.toSet()
+
+    /** Not linked to anyone: wait for a saved partner to invite this phone or connect to it. */
     fun listen(name: String, pic: ProfilePic) {
         if (free && myName == name && myPic == pic && pairing == null) return
         stop()
@@ -155,127 +193,142 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         search()
     }
 
-    /** Sends one message to the partner, if linked. Safe from any thread. */
-    fun send(m: Msg) {
-        val id = connected
-        if (id == null) {
+    /** Sends one message to the riders in [to] that are linked. Safe from any thread. */
+    fun send(to: Collection<String>, m: Msg) {
+        val eps = links.filterValues { it in to }.keys.toList()
+        if (eps.isEmpty()) {
             if (m !is Msg.Audio) onLog("Not linked: couldn't send $m")
             return
         }
-        client.sendPayload(id, Payload.fromBytes(Protocol.encode(m)))
-            .addOnFailureListener { if (m !is Msg.Audio) onLog("Send failed for $m: ${it.message}") }
+        val sent = client.sendPayload(eps, Payload.fromBytes(Protocol.encode(m)))
+        // No listener per voice frame: there are 100 a second and a lost one is not reported.
+        if (m !is Msg.Audio) sent.addOnFailureListener { onLog("Send failed for $m: ${it.message}") }
     }
 
-    /** Armed: announce and look for the partner. Free: only announce, marked free. */
+    /** Lets go of these riders' links; the others stay. */
+    fun drop(ids: Collection<String>) {
+        for ((ep, id) in links) if (id in ids) {
+            client.disconnectFromEndpoint(ep)
+            unlinked(ep, id)
+        }
+    }
+
+    /** Announce this phone and, until someone is linked, look for others too. A guest does neither. */
     private fun search() {
-        if (searching || (partner == null && !free)) return
+        if (searching || guest || (wanted.isEmpty() && !free)) return
+        if (links.isNotEmpty() && links.values.containsAll(wanted.keys)) return
         searching = true
         if (searchSince == 0L) searchSince = android.os.SystemClock.elapsedRealtime()
-        client.startAdvertising(EndpointInfo.format(myDeviceId, myName, myPic, free = free), RIDE_SERVICE, lifecycle, advertising())
+        val info = EndpointInfo.announce(myDeviceId, myName, myPic, wanted.keys, linked = links.isNotEmpty())
+        client.startAdvertising(info, RIDE_SERVICE, lifecycle, advertising())
             .addOnFailureListener { fail("Can't announce this phone", it) }
-        if (!free) {
-            client.startDiscovery(RIDE_SERVICE, rideDiscovery, discovery())
-                .addOnFailureListener { fail("Can't search for partner", it) }
-        }
+        // A host with a rider linked only waits for the rest: searching would slow the voice down.
+        if (links.isNotEmpty()) return
+        client.startDiscovery(RIDE_SERVICE, rideDiscovery, discovery(lowPower = free))
+            .addOnFailureListener { fail("Can't search for partners", it) }
         main.removeCallbacks(refresh)
         main.postDelayed(refresh, REFRESH_MS)
     }
 
     private fun stopSearching() {
         main.removeCallbacks(refresh)
-        main.removeCallbacks(refreshAgain)
+        main.removeCallbacks(fallback)
+        main.removeCallbacks(retry)
+        seen.clear()
         if (!searching) return
         searching = false
         client.stopAdvertising()
         client.stopDiscovery()
     }
 
-    /** Stops and starts the search again: Nearby's discovery can go stale and stop reporting the partner. */
+    /** Stops and starts the search again: Nearby's discovery can go stale and stop reporting phones. */
     private fun restartSearch() {
-        if (connected != null) return
+        if (links.isNotEmpty()) return
         stopSearching()
-        partnerEndpoint = null
         search()
     }
 
-    private val refresh: Runnable = Runnable {
-        if (connected != null || !searching) return@Runnable
-        if (connecting) {
-            main.postDelayed(refreshAgain, REFRESH_MS)
-            return@Runnable
+    private val refresh = object : Runnable {
+        override fun run() {
+            if (links.isNotEmpty() || !searching) return
+            if (connecting.isNotEmpty()) {
+                main.postDelayed(this, REFRESH_MS)
+                return
+            }
+            if (!free) onLog("Still looking for ${names()}: starting the search again")
+            restartSearch()
         }
-        onLog(if (free) "Free: announcing this phone again" else "Still looking for ${partner?.name}: starting the search again")
-        restartSearch()
-    }
-    private val refreshAgain: Runnable = Runnable { refresh.run() }
-
-    /** A connection that hasn't come up in time: drop it and start over. */
-    private val connectTimeout = Runnable {
-        val ep = connectingTo ?: return@Runnable
-        if (connected != null) return@Runnable
-        onLog("Connecting took too long; starting over")
-        connectingTo = null
-        incoming.remove(ep)
-        client.disconnectFromEndpoint(ep)
-        restartSearch()
     }
 
+    /** Gives a connection [CONNECT_TIMEOUT_MS] to come up, then drops it and starts over. */
     private fun startConnecting(ep: String) {
-        connectingTo = ep
-        main.removeCallbacks(connectTimeout)
-        main.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
+        doneConnecting(ep)
+        val timeout = Runnable {
+            connecting.remove(ep)
+            incoming.remove(ep)
+            onLog("Connecting took too long; starting over")
+            client.disconnectFromEndpoint(ep)
+            restartSearch()
+        }
+        connecting[ep] = timeout
+        main.postDelayed(timeout, CONNECT_TIMEOUT_MS)
     }
 
-    private fun doneConnecting() {
-        connectingTo = null
-        main.removeCallbacks(connectTimeout)
+    private fun doneConnecting(ep: String) {
+        connecting.remove(ep)?.let(main::removeCallbacks)
     }
 
     private val rideDiscovery = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-            val p = EndpointInfo.parse(info.endpointName) ?: return
-            if (p.deviceId != partner?.deviceId) return
-            partnerEndpoint = endpointId
-            noteInfo(p)
-            onLog("Found ${p.name}")
-            // A free phone never asks, so ask at once.
-            requestIfMine(force = EndpointInfo.isFree(info.endpointName))
-            // If the partner hasn't asked within a few seconds (it may not see us), ask ourselves.
+            val a = EndpointInfo.parseAnnounce(info.endpointName) ?: return
+            val id = a.partner.deviceId
+            if (id !in wanted && savedPartner(id) == null) return
+            seen.values.removeAll { it.partner.deviceId == id }
+            seen[endpointId] = a
+            noteInfo(a.partner)
+            if (id in wanted) onLog("Found ${a.partner.name}")
+            // A free phone leaves it to us, so ask at once.
+            ask(anyway = a.free)
+            // If the other phone hasn't asked within a few seconds (it may not see us), ask ourselves.
             main.removeCallbacks(fallback)
             main.postDelayed(fallback, FALLBACK_MS)
         }
 
         override fun onEndpointLost(endpointId: String) {
-            if (endpointId == partnerEndpoint) partnerEndpoint = null
+            seen.remove(endpointId)
         }
     }
 
-    /** Keeps the partner's name and picture current: either rider can change theirs after pairing. */
+    /** Keeps a rider's name and picture current: they can change them after pairing. */
     private fun noteInfo(p: Partner) {
-        val old = partner ?: return
-        if (p.name == old.name && p.pic == old.pic) return
-        partner = old.copy(name = p.name, pic = p.pic)
-        onPartnerInfo(partner!!)
+        val old = wanted[p.deviceId] ?: return
+        if (p == old) return
+        wanted[p.deviceId] = p
+        onPartnerInfo(p)
     }
 
-    private val fallback = Runnable { requestIfMine(force = true) }
+    private val fallback = Runnable { ask(anyway = true) }
 
-    private fun requestIfMine(force: Boolean = false) {
-        val p = partner ?: return
-        val ep = partnerEndpoint ?: return
-        if (connected != null || connecting) return
-        if (!force && !EndpointInfo.iRequest(myDeviceId, p.deviceId)) return // the partner asks; we accept
+    /** Asks to join a phone in sight if it's for us to ask; with [anyway], also when a pair could wait for them. */
+    private fun ask(anyway: Boolean) {
+        if (links.isNotEmpty() || connecting.isNotEmpty() || !searching) return
+        val (ep, a) = seen.entries.firstOrNull { EndpointInfo.shouldJoin(myDeviceId, wanted.keys, it.value) }
+            ?: seen.entries.firstOrNull { anyway && EndpointInfo.mayAsk(myDeviceId, wanted.keys, it.value) }
+            ?: return
         startConnecting(ep)
-        onLog("Asking ${p.name} to connect")
+        onLog("Asking ${a.partner.name} to connect")
         client.requestConnection(EndpointInfo.format(myDeviceId, myName, myPic), ep, lifecycle)
             .addOnFailureListener {
-                if (connectingTo == ep) doneConnecting()
+                // Both asked at once and theirs is being set up on this endpoint: leave it alone.
+                // Its result, or its timeout, decides what happens next.
+                if (ep in incoming) return@addOnFailureListener
                 val code = (it as? com.google.android.gms.common.api.ApiException)?.statusCode
                 if (code == ConnectionsStatusCodes.STATUS_ALREADY_CONNECTED_TO_ENDPOINT) {
                     // Nearby still holds an old connection we don't use: drop it, or every new try fails.
-                    if (connected == ep) return@addOnFailureListener
+                    if (ep in links) return@addOnFailureListener
                     client.disconnectFromEndpoint(ep)
                 }
+                doneConnecting(ep)
                 onLog("Connect failed (${code?.let { c -> ConnectionsStatusCodes.getStatusCodeString(c) } ?: it.message}); retrying")
                 retryLater()
             }
@@ -287,55 +340,47 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     }
 
     private val retry = Runnable {
-        if (partner == null || connected != null) return@Runnable
-        // The partner's endpoint may be stale after a failure: search afresh if we lost sight of it.
-        if (partnerEndpoint == null) restartSearch() else requestIfMine(force = true)
+        if (links.isNotEmpty() || !searching) return@Runnable
+        // The other phone's endpoint may be stale after a failure: search afresh if we lost sight of it.
+        if (seen.isEmpty()) restartSearch() else ask(anyway = true)
+    }
+
+    /** Whether [id] may link to this phone now. */
+    private fun welcome(id: String): Boolean = when {
+        guest -> false
+        links.isNotEmpty() -> id in wanted && id !in links.values && links.size < MAX_RIDERS - 1
+        else -> id in wanted || (wanted.size <= 1 && savedPartner(id) != null)
     }
 
     private val lifecycle = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+            // On our own request too: the info is the other phone's either way.
             val p = EndpointInfo.parse(info.endpointName)
-            val known = p?.takeIf { it.deviceId == partner?.deviceId || savedPartner(it.deviceId) != null }
-            if (known != null && connected == null) {
-                incoming[endpointId] = known
+            if (p != null && welcome(p.deviceId)) {
+                incoming[endpointId] = p to !info.isIncomingConnection
                 // Our own request to this phone (if any) is now the same connection; don't ask again meanwhile.
                 startConnecting(endpointId)
                 client.acceptConnection(endpointId, payloads)
             } else {
+                doneConnecting(endpointId)
                 client.rejectConnection(endpointId)
             }
         }
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
-            if (connectingTo == endpointId) doneConnecting()
-            val who = incoming.remove(endpointId)
-            if (result.status.statusCode == ConnectionsStatusCodes.STATUS_OK) {
-                if (connected != null) {
-                    // Two saved partners asked at once: keep the first.
-                    client.disconnectFromEndpoint(endpointId)
-                    return
-                }
-                if (who != null && who.deviceId != partner?.deviceId) {
-                    // A saved partner connected to us: they become the one this phone stays linked to.
-                    partner = who
-                    onJoined(who)
-                } else if (who != null) {
-                    noteInfo(who)
-                }
-                free = false
-                connected = endpointId
-                // A point-to-point link carries one partner; searching on would only slow it down.
-                stopSearching()
-                main.removeCallbacks(retry)
-                main.removeCallbacks(fallback)
-                val took = if (searchSince > 0) (android.os.SystemClock.elapsedRealtime() - searchSince) / 100 / 10.0 else null
-                searchSince = 0L
-                onLog("Linked to ${partner?.name}" + (took?.let { " after $it s" } ?: ""))
-                onLinkUp()
-            } else {
+            doneConnecting(endpointId)
+            val (who, joining) = incoming.remove(endpointId) ?: (null to false)
+            if (result.status.statusCode != ConnectionsStatusCodes.STATUS_OK) {
                 onLog("Link refused (${ConnectionsStatusCodes.getStatusCodeString(result.status.statusCode)}); retrying")
                 retryLater()
+                return
             }
+            // Someone else may have linked while this one was being set up; a guest can't also host.
+            if (who == null || !welcome(who.deviceId) || (joining && links.isNotEmpty())) {
+                client.disconnectFromEndpoint(endpointId)
+                return
+            }
+            linked(endpointId, who, joining)
         }
 
         /** Nearby moves the link to Wi-Fi when it can; the Test log shows which one carries the voice. */
@@ -346,35 +391,63 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
                 1 /* LOW */ -> "slow (Bluetooth LE): most delay, keep Wi-Fi and Bluetooth on"
                 else -> "unknown"
             }
-            onLog("Link speed: $q")
+            onLog("Link speed${links[endpointId]?.let { id -> " to ${wanted[id]?.name}" } ?: ""}: $q")
         }
 
         override fun onDisconnected(endpointId: String) {
-            if (endpointId != connected) return
-            connected = null
-            partnerEndpoint = null
-            onLog("Link lost")
-            onLinkDown()
-            if (partner != null) search()
+            val id = links[endpointId] ?: return
+            onLog("Link to ${wanted[id]?.name} lost")
+            unlinked(endpointId, id)
+            // Announce again, now that someone is missing.
+            stopSearching()
+            search()
         }
+    }
+
+    private fun linked(ep: String, who: Partner, joining: Boolean) {
+        guest = joining
+        // Left behind, another rider's pending request would hold up every reconnect.
+        if (joining) dropPending()
+        val group = who.deviceId in wanted
+        // A guest is linked to the host alone; a saved partner from outside the group replaces it.
+        if (joining || !group) wanted = linkedMapOf(who.deviceId to (wanted[who.deviceId] ?: who))
+        if (group) noteInfo(who)
+        if (joining || !group) onJoined(who)
+        free = false
+        links = links + (ep to who.deviceId)
+        val took = if (searchSince > 0) (android.os.SystemClock.elapsedRealtime() - searchSince) / 100 / 10.0 else null
+        searchSince = 0L
+        onLog("Linked to ${who.name}" + (took?.let { " after $it s" } ?: "") + if (joining) ", who hosts" else "")
+        stopSearching()
+        search() // a host still missing riders announces on; otherwise this does nothing
+        onLinkUp(who.deviceId, !joining)
+    }
+
+    private fun unlinked(ep: String, id: String) {
+        links = links - ep
+        guest = false
+        onLinkDown(id)
     }
 
     private val payloads = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             val bytes = payload.asBytes() ?: return
-            Protocol.decode(bytes)?.let(onMsg)
+            val from = links[endpointId] ?: return
+            Protocol.decode(bytes)?.let { onMsg(from, it) }
         }
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {}
     }
 
-    private fun fail(what: String, e: Exception) {
+    /** False when nothing is wrong after all. */
+    private fun fail(what: String, e: Exception): Boolean {
         val code = (e as? com.google.android.gms.common.api.ApiException)?.statusCode
         // Already searching / announcing is fine: it's the state we want.
-        if (code == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING || code == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING) return
+        if (code == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING || code == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING) return false
         val name = code?.let { ConnectionsStatusCodes.getStatusCodeString(it) } ?: e.javaClass.simpleName
         onLog("$what: $name (${e.message})")
         onError(explain(code, name))
+        return true
     }
 
     private fun explain(@Suppress("UNUSED_PARAMETER") code: Int?, name: String): String = when {
@@ -383,36 +456,41 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         else -> "Can't search for the other phone ($name). Check Bluetooth, Wi-Fi and Location are on and Google Play services is up to date."
     }
 
-    /** Ends pairing or the armed link. */
-    fun stop() {
-        main.removeCallbacks(retry)
-        main.removeCallbacks(fallback)
-        main.removeCallbacks(refresh)
-        main.removeCallbacks(refreshAgain)
-        doneConnecting()
-        searchSince = 0L
-        val wasUp = connected != null
-        partner = null
-        free = false
+    /** Forgets connections being set up; one that still comes up is dropped, since nobody knows whose it is. */
+    private fun dropPending() {
+        connecting.values.forEach(main::removeCallbacks)
+        connecting.clear()
         incoming.clear()
+    }
+
+    /** Ends pairing and every link. */
+    fun stop() {
+        main.removeCallbacks(pairSearch)
+        stopSearching()
+        dropPending()
+        searchSince = 0L
+        wanted = LinkedHashMap()
+        free = false
+        guest = false
         pairing = null
         pairFound.clear()
-        partnerEndpoint = null
-        connected = null
-        searching = false
+        val were = links.values
+        links = emptyMap()
         client.stopAdvertising()
         client.stopDiscovery()
         client.stopAllEndpoints()
-        if (wasUp) onLinkDown()
+        were.forEach(onLinkDown)
     }
 
-    private fun advertising() = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_POINT_TO_POINT).build()
-    private fun discovery() = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_POINT_TO_POINT).build()
+    private fun advertising() = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_STAR).build()
+    private fun discovery(lowPower: Boolean = false) =
+        DiscoveryOptions.Builder().setStrategy(Strategy.P2P_STAR).setLowPower(lowPower).build()
 
     companion object {
         const val RIDE_SERVICE = "com.ridetalk.intercom"
         const val PAIR_SERVICE = "com.ridetalk.pair"
         const val RETRY_MS = 2_000L
+        const val PAIR_RETRY_MS = 3_000L
         /** The phone that normally waits asks itself if nothing came after this long. */
         const val FALLBACK_MS = 2_000L
         const val CONNECT_TIMEOUT_MS = 12_000L

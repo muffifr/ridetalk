@@ -15,7 +15,7 @@ Target from the design: one-way delay (mouth to partner's ear) under about **300
 | Phone → helmet speaker (Bluetooth HFP/SCO) | 30–60 ms | Nothing. |
 | **Total** | **~120–220 ms** | |
 
-v0.2.8 cut roughly 40–50 ms from what we control (10 ms frames, smaller cushions) and stopped bursts from leaving 100+ ms of extra delay behind for many seconds (the old catch-up won back only 20 ms every 2 s). A 20 ms frame from a phone still on an older version is split into two 10 ms frames, but an older phone cannot play the new 10 ms frames: **both phones need v0.2.8 or later.**
+v0.2.8 cut roughly 40–50 ms from what we control (10 ms frames, smaller cushions) and stopped bursts from leaving 100+ ms of extra delay behind for many seconds (the old catch-up won back only 20 ms every 2 s). A 20 ms frame from a phone still on an older version is split into two 10 ms frames, but an older phone cannot play the new 10 ms frames: **both phones need v0.2.8 or later.** Group rides changed the link and the voice messages again, so every phone needs the same version from then on.
 
 Before this, the plan used a fixed 3-frame (60 ms) jitter buffer and a default `AudioTrack` queue, which is often 80–200 ms on its own, plus a playback thread paced by a 20 ms timer that drifts and stacks up delay.
 
@@ -24,9 +24,17 @@ Before this, the plan used a fixed 3-frame (60 ms) jitter buffer and a default `
 These matter more than anything in the audio code:
 
 - **Send each 20 ms frame as its own `BYTES` payload. Do not use a `STREAM` payload.** Stream payloads go through a pipe with its own buffering, which can add noticeable, uncontrolled delay; per-frame `BYTES` payloads arrive as soon as they're sent. (The design doc mentions a stream payload; this replaces that.)
-- **Prefer Wi-Fi.** Use `Strategy.P2P_POINT_TO_POINT` (allows the Wi-Fi Direct / hotspot upgrade) and don't set `ConnectionOptions.setLowPower(true)`. Keep Wi-Fi switched on (the preflight already demands it). Over Bluetooth the link also fights the helmets' SCO audio for the radio, which adds both delay and dropouts.
+- **Prefer Wi-Fi.** Use `Strategy.P2P_STAR` (one host, several guests; the point-to-point strategy allows one link only) and don't set `ConnectionOptions.setLowPower(true)`. Keep Wi-Fi switched on (the preflight already demands it). Over Bluetooth the link also fights the helmets' SCO audio for the radio, which adds both delay and dropouts.
 - Hand received audio straight to `AudioEngine.playIncoming` on the callback thread; don't queue it through the ride session's single-threaded coroutine.
 - On the sending side, call `link.send` from the capture callback without batching frames.
+
+## Groups (3 or 4 riders)
+
+One phone hosts and every guest is linked to it alone. The host passes each guest's voice on to the other guests as it arrives, without mixing, so a guest-to-guest voice takes two hops and each phone can mute one person by itself. What that costs:
+
+- Guest to guest adds one more phone-to-phone hop (5-30 ms on Wi-Fi). Host to guest is the same as in a pair.
+- With more than two riders, voice goes out in 20 ms messages instead of 10 ms (+10 ms), which halves the number the host has to pass on.
+- Raw PCM is 256 kbit/s per voice. With four riders the host receives 3 voices and sends 9: about 3 Mbit/s. That needs Wi-Fi; over Bluetooth expect dropouts. This is why `MAX_RIDERS` is 4. Not measured on real phones yet.
 
 ## Measuring
 
