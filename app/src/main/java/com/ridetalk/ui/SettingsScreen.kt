@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,9 +21,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -78,15 +80,15 @@ fun SettingsScreen(
             onDismissRequest = { confirmForget = null },
             title = { Text("Forget ${p.name}?") },
             text = { Text("You'll need to pair again before you can ride together. Your other partners stay.") },
-            confirmButton = { TextButton(onClick = { confirmForget = null; onForgetPartner(p) }) { Text("Forget") } },
-            dismissButton = { TextButton(onClick = { confirmForget = null }) { Text("Keep") } },
+            confirmButton = { TextButton(onClick = { confirmForget = null; onForgetPartner(p) }) { Text("Forget", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmForget = null }) { Text("Cancel") } },
         )
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Spacer(Modifier.height(4.dp))
         Section("You and your partner") {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -101,7 +103,7 @@ fun SettingsScreen(
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
-                OutlinedTextField(
+                TextField(
                     value = name,
                     onValueChange = {
                         name = it.take(EndpointInfo.MAX_NAME)
@@ -110,11 +112,14 @@ fun SettingsScreen(
                     label = { Text("Your name") },
                     supportingText = { Text("Your partner's phone shows this name.") },
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.weight(1f).padding(start = 16.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.weight(1f),
                 )
             }
-            RowDivider(indent = 16.dp)
+            RowDivider()
             if (partners.isEmpty()) {
                 SettingRow("Partner", "Not paired yet. Tap to pair with their phone.", RideIcons.LinkOff, onClick = onPair)
             } else {

@@ -140,7 +140,8 @@ class MainActivity : ComponentActivity() {
                     route = route,
                     ride = ride,
                     partner = partner?.name,
-                    partnerPic = partner?.pic,
+                    myName = prefs.myName,
+                    myPic = prefs.myPic,
                     partners = partnerList,
                     currentId = partner?.deviceId,
                     onConnectTo = { p ->

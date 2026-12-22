@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -22,8 +21,8 @@ fun LogScreen(lines: List<String>, onClear: () -> Unit, modifier: Modifier = Mod
     val clipboard = LocalClipboardManager.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(lines.joinToString("\n"))) }) { Text("Copy") }
-            OutlinedButton(onClick = onClear) { Text("Clear") }
+            QuietButton("Copy", { clipboard.setText(AnnotatedString(lines.joinToString("\n"))) })
+            QuietButton("Clear", onClear)
         }
         if (lines.isEmpty()) Text("Nothing yet. Run the helmet call test on the home screen.")
         LazyColumn(Modifier.fillMaxWidth()) {

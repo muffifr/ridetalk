@@ -51,10 +51,11 @@ class ScreenShots {
         captureRoboImage("build/outputs/roborazzi/$name.png", RoborazziOptions()) { RideTalkTheme { content() } }
 
     @Composable
-    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true, partnerPic: com.ridetalk.pairing.ProfilePic? = null) =
+    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true) =
         AppFrame("RideTalk", isHome = true, onBack = {}, onOpenSettings = {}) { inner ->
             HomeScreen(
-                state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner, partnerPic = partnerPic,
+                state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner,
+                myName = "Ali", myPic = com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Helmet, com.ridetalk.pairing.PicColor.Lime),
                 partners = if (partner == null) emptyList() else saved, currentId = if (partner == null) null else "s",
                 permsDeniedBefore = false,
                 onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
@@ -145,6 +146,15 @@ class ScreenShots {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h1600dp-xhdpi")
+    fun network_full_small() = shot("network_full_small") {
+        val riders = saved + List(3) { Partner("r$it", "Long rider name $it") }
+        com.ridetalk.ui.RiderNetwork(
+            "Ali", null, com.ridetalk.ui.networkNodes(riders, "s", true, true, Helmet("Cardo Packtalk", true), busy = false), {}, {},
+        )
+    }
+
+    @Test
     fun home_lookingForPartner() = shot("home_lookingForPartner") { Home(ready, RideUiState(State.Idle, false, null)) }
 
     @Test
@@ -152,11 +162,6 @@ class ScreenShots {
         com.ridetalk.ui.PicPickerDialog(
             "Ali", com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Motorcycle, com.ridetalk.pairing.PicColor.Blue), {}, {},
         )
-    }
-
-    @Test
-    fun home_ready_partnerPic() = shot("home_ready_partnerPic") {
-        Home(ready, partnerPic = com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Heart, com.ridetalk.pairing.PicColor.Pink))
     }
 
     @Test
