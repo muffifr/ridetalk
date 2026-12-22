@@ -149,9 +149,12 @@ class ScreenShots {
     @Config(qualifiers = "w320dp-h1600dp-xhdpi")
     fun network_full_small() = shot("network_full_small") {
         val riders = saved + List(3) { Partner("r$it", "Long rider name $it") }
-        com.ridetalk.ui.RiderNetwork(
-            "Ali", null, com.ridetalk.ui.networkNodes(riders, "s", true, true, Helmet("Cardo Packtalk", true), busy = false), {}, {},
-        )
+        androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer) {
+            com.ridetalk.ui.RiderNetwork(
+                "Ali", null, com.ridetalk.ui.networkNodes(riders, "s", true, true, Helmet("Cardo Packtalk", true), busy = false), {}, {},
+                Modifier.padding(horizontal = 36.dp),
+            )
+        }
     }
 
     @Test

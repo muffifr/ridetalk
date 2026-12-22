@@ -76,7 +76,7 @@ fun HelmetTests(
     val enabled = canTest && callIdle && !busy
 
     Section(null) { Column(SectionPadding.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!canTest) Text("Allow the permissions above to run the tests.", style = MaterialTheme.typography.bodyMedium)
+        if (!canTest) Text("Allow the permissions on the home screen to run the tests.", style = MaterialTheme.typography.bodyMedium)
         if (!callIdle) Text("Tests are paused while the helmet call is on.", style = MaterialTheme.typography.bodyMedium)
 
         // 1. Speaker

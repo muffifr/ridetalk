@@ -1,8 +1,8 @@
 package com.ridetalk.ui
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -49,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import com.ridetalk.pairing.Partner
 import com.ridetalk.pairing.ProfilePic
@@ -104,10 +104,11 @@ fun slotAngles(count: Int): List<Double> {
 
 private val NODE = 56.dp
 private val ME = 72.dp
+private val ME_RING = ME + 12.dp
 private val LABEL_WIDTH = 88.dp
 
-/** Linked devices sit this much closer to the middle than the ones that aren't linked. */
-private const val LINKED_REACH = 0.8f
+/** Linked devices sit closer to the middle than the rest, but far enough out for their line to show. */
+private fun linkedDistance(radius: Dp) = max(radius * 0.8f, ME_RING / 2 + NODE / 2 + 14.dp)
 
 /**
  * This phone in the middle with its devices around it, like Huawei's Super Device panel: linked ones move
@@ -135,21 +136,22 @@ fun RiderNetwork(
     }
 
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val radius = min((maxWidth - LABEL_WIDTH) / 2, 124.dp)
+        val radius = min((maxWidth - NODE) / 2, 124.dp)
+        val near = linkedDistance(radius)
         val angles = slotAngles(nodes.size + if (onAdd != null) 1 else 0)
         val tallest = angles.maxOfOrNull { abs(sin(it)) }?.toFloat() ?: 0f
         val height = (radius * tallest + NODE / 2 + labelHeight + 4.dp) * 2
         val reach = nodes.map { n ->
-            key(n.id) { animateFloatAsState(if (n.link == NodeLink.Off) 1f else LINKED_REACH, spring(dampingRatio = 0.7f, stiffness = 200f), label = "reach") }
+            key(n.id) { animateDpAsState(if (n.link == NodeLink.Off) radius else near, spring(dampingRatio = 0.7f, stiffness = 200f), label = "reach") }
         }
 
-        Box(Modifier.fillMaxWidth().height(height).clipToBounds(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
             Canvas(Modifier.matchParentSize()) {
-                val r = radius.toPx()
-                for (k in listOf(LINKED_REACH, 1f)) drawCircle(cs.outlineVariant, r * k, style = Stroke(1.dp.toPx()))
+                // With devices only at the sides the picture is too low for whole circles.
+                if (tallest > 0.5f) for (r in listOf(near, radius)) drawCircle(cs.outlineVariant, r.toPx(), style = Stroke(1.dp.toPx()))
                 nodes.forEachIndexed { i, n ->
                     if (n.link == NodeLink.Off) return@forEachIndexed
-                    val d = r * reach[i].value
+                    val d = reach[i].value.toPx()
                     val end = center + Offset((cos(angles[i]) * d).toFloat(), (sin(angles[i]) * d).toFloat())
                     val dash = 8.dp.toPx()
                     drawLine(
@@ -163,7 +165,7 @@ fun RiderNetwork(
             nodes.forEachIndexed { i, n ->
                 key(n.id) {
                     val tap = n.partner?.takeIf { n.link == NodeLink.Off }?.let { p -> { onRider(p) } }
-                    NetworkSpot(n.name, "${n.name}, ${n.detail}", angles[i], { radius * reach[i].value }, labelHeight, tap) {
+                    NetworkSpot(n.name, "${n.name}, ${n.detail}", angles[i], { reach[i].value }, labelHeight, tap) {
                         val ring = when (n.link) {
                             NodeLink.Linked -> linkedColor
                             NodeLink.Searching -> searchingColor

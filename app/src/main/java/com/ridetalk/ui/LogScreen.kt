@@ -24,7 +24,7 @@ fun LogScreen(lines: List<String>, onClear: () -> Unit, modifier: Modifier = Mod
             QuietButton("Copy", { clipboard.setText(AnnotatedString(lines.joinToString("\n"))) })
             QuietButton("Clear", onClear)
         }
-        if (lines.isEmpty()) Text("Nothing yet. Run the helmet call test on the home screen.")
+        if (lines.isEmpty()) Text("Nothing yet. Start a test call in Helmet check.")
         LazyColumn(Modifier.fillMaxWidth()) {
             items(lines) { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
         }

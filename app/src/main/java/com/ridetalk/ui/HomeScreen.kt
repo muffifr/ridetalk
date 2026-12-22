@@ -142,7 +142,7 @@ private fun AudioLine(state: PhoneState) {
             modifier = Modifier.size(18.dp),
         )
         Text(
-            if (helmet != null) "  Sound on ${helmet.name}" else "  Sound on the phone",
+            if (helmet != null) "  Sound on ${helmet.name}" else "  Sound on the phone or its earphones",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
