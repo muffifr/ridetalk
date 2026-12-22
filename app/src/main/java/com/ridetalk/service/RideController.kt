@@ -63,6 +63,8 @@ class RideController(
     private val seq = AtomicInteger()
     /** Rides we already told to hang up, so stray audio doesn't trigger 50 messages a second. */
     private val toldToStop = ArrayDeque<Long>()
+    /** A real phone call is ringing or up. */
+    private var realCall = false
 
     /** The ride id while audio flows, read from the audio threads. */
     @Volatile var liveRideId: Long? = null
@@ -73,6 +75,7 @@ class RideController(
     /** The rider tapped Start ride. Needs the link to the partner. */
     fun startRide() = post {
         if (session != null || !_ui.value.linkUp) return@post
+        if (realCall) return@post log("Ride not started: a phone call is using the helmet")
         val s = newSession() ?: return@post
         run(s, Event.LocalStart(newRideId()))
     }
@@ -84,16 +87,22 @@ class RideController(
     fun callEvent(e: Event) = post { session?.let { run(it, e) } }
 
     /** A real phone call started ringing. */
-    fun realCallRinging() = callEvent(Event.RealCallIncoming)
+    fun realCallRinging() = realCall(true, Event.RealCallIncoming)
 
     /** A real phone call was answered: the ride goes on hold. */
-    fun realCallAnswered() = callEvent(Event.LocalHold)
+    fun realCallAnswered() = realCall(true, Event.LocalHold)
 
     /** No real call is up any more: the ride comes off hold. */
-    fun realCallEnded() = callEvent(Event.LocalUnhold)
+    fun realCallEnded() = realCall(false, Event.LocalUnhold)
+
+    private fun realCall(up: Boolean, e: Event) = post {
+        realCall = up
+        session?.let { run(it, e) }
+    }
 
     fun linkUp() = post {
         _ui.update { it.copy(linkUp = true) }
+        toldToStop.clear() // the last link may have dropped before our hang-up got through
         session?.let { run(it, Event.LinkRestored) }
     }
 
@@ -109,7 +118,8 @@ class RideController(
             val s = session
             if (s != null) return@post run(s, Event.Remote(m))
             when (m) {
-                is Msg.Start -> newSession()?.let { run(it, Event.Remote(m)) }
+                // Real calls win: joining now would take the helmet away from one.
+                is Msg.Start -> if (realCall) ports.send(Msg.Reject(m.rideId)) else newSession()?.let { run(it, Event.Remote(m)) }
                 // A ride we're not in: tell the sender to stop, unless it already is.
                 is Msg.HangUp, is Msg.Reject, is Msg.Bye -> Unit
                 else -> tellToStop(m.rideId)

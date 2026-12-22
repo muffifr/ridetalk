@@ -163,7 +163,8 @@ class RideSessionTest {
             s.handle(LinkLost),
         )
         assertEquals(State.Reconnecting, s.state)
-        assertEquals(listOf(CancelTimer(TimerKind.Reconnect)), s.handle(LinkRestored))
+        // Answered lets a partner whose ride ended meanwhile say so; one still in the ride ignores it.
+        assertEquals(listOf(CancelTimer(TimerKind.Reconnect), Send(Msg.Answered(id))), s.handle(LinkRestored))
         assertEquals(State.Live, s.state)
     }
 
@@ -217,6 +218,35 @@ class RideSessionTest {
     }
 
     @Test
+    fun realCallAnsweredWhileReconnecting_getsTheHelmet() {
+        val s = live()
+        s.handle(LinkLost)
+        assertEquals(listOf(SetHold, StopAudio), s.handle(LocalHold))
+        assertEquals(listOf(CancelTimer(TimerKind.Reconnect), Send(Msg.Hold(id))), s.handle(LinkRestored))
+        assertEquals(State.OnHold, s.state)
+        assertEquals(listOf(Send(Msg.Unhold(id)), SetActive, StartAudio), s.handle(LocalUnhold))
+        assertEquals(State.Live, s.state)
+    }
+
+    @Test
+    fun realCallEndsWhileReconnecting_rideComesOffHold() {
+        val s = live()
+        s.handle(LocalHold)
+        s.handle(LinkLost)
+        assertEquals(listOf(SetActive, StartAudio), s.handle(LocalUnhold))
+        assertEquals(listOf(CancelTimer(TimerKind.Reconnect), Send(Msg.Unhold(id))), s.handle(LinkRestored))
+        assertEquals(State.Live, s.state)
+    }
+
+    @Test
+    fun realCallPlacedWhileWaiting_rejectsRide() {
+        val s = session(autoAnswer = true)
+        s.handle(LocalStart(id))
+        assertEquals(listOf(CancelTimer(TimerKind.Ring), Send(Msg.Reject(id)), Disconnect), s.handle(LocalHold))
+        assertEquals(State.Ended, s.state)
+    }
+
+    @Test
     fun remoteHold_playsTone() {
         val s = live()
         assertEquals(listOf(StopAudio, PlayTone(Tone.OnHold)), s.handle(Remote(Msg.Hold(id))))
@@ -259,6 +289,23 @@ class RideSessionTest {
         a.handle(LocalAnswer)
         a.handle(Remote(Msg.Answered(100L)))
         assertEquals(State.Live, a.state)
+    }
+
+    @Test
+    fun simultaneousStart_withAutoAnswer_bothEndUpLive() {
+        val a = session(autoAnswer = true)
+        val b = session(autoAnswer = true)
+        fun sent(fx: List<Effect>) = fx.filterIsInstance<Send>().map { it.msg }
+        val toB = ArrayDeque(sent(a.handle(LocalStart(200L))))
+        val toA = ArrayDeque(sent(b.handle(LocalStart(100L))))
+        while (toA.isNotEmpty() || toB.isNotEmpty()) {
+            toA.removeFirstOrNull()?.let { toB += sent(a.handle(Remote(it))) }
+            toB.removeFirstOrNull()?.let { toA += sent(b.handle(Remote(it))) }
+        }
+        assertEquals(State.Live, a.state)
+        assertEquals(State.Live, b.state)
+        assertEquals(100L, a.rideId)
+        assertEquals(100L, b.rideId)
     }
 
     @Test

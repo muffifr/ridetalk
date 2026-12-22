@@ -73,8 +73,8 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
     fun start() {
         if (running) return
         running = true
-        captureThread = Thread(::captureLoop, "ridetalk-capture").also { it.start() }
-        playThread = Thread(::playLoop, "ridetalk-play").also { it.start() }
+        captureThread = Thread({ keepOpen(::captureLoop) }, "ridetalk-capture").also { it.start() }
+        playThread = Thread({ keepOpen(::playLoop) }, "ridetalk-play").also { it.start() }
     }
 
     @Synchronized
@@ -101,14 +101,26 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
     }
 
     fun playTone(t: Tone) {
+        val pcm = Tones.pcm(t) // outside the lock: the playback thread takes it every frame
         synchronized(toneLock) {
-            tone = Tones.pcm(t)
+            tone = pcm
             tonePos = 0
         }
     }
 
-    private fun captureLoop() {
+    /**
+     * Runs [loop] until [stop]. It returns early when the phone's mic or speaker fails (busy, or the audio
+     * system restarted): open it again, or the ride would go on with one side silent.
+     */
+    private fun keepOpen(loop: () -> Unit) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        while (running) {
+            runCatching(loop)
+            if (running) Thread.sleep(REOPEN_MS)
+        }
+    }
+
+    private fun captureLoop() {
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         // Capture buffer size does not add delay (we read as soon as one frame is ready);
         // it only needs room to survive a scheduling hiccup without losing audio.
@@ -130,12 +142,11 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
                 var got = 0
                 while (got < FRAME_BYTES && running) {
                     val n = rec.read(f, got, FRAME_BYTES - got)
-                    if (n <= 0) break
+                    if (n <= 0) return // the mic failed: reading again would only spin
                     got += n
                 }
                 if (got == FRAME_BYTES) onFrame(f)
             }
-        } catch (_: Exception) {
         } finally {
             runCatching { rec.stop() }
             aec?.release()
@@ -145,7 +156,6 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
     }
 
     private fun playLoop() {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder()
             .setAudioAttributes(
@@ -163,17 +173,16 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
             // Allocate enough to grow into; the part actually used is set below.
             .setBufferSizeInBytes(maxOf(min, FRAME_BYTES * MAX_PLAYBACK_FRAMES))
             .build()
-        track = t
-        var frames = PLAYBACK_START_FRAMES
-        frames = applyQueue(t, frames)
-        var lastUnderruns = t.underrunCount
         try {
+            track = t
+            var frames = applyQueue(t, PLAYBACK_START_FRAMES)
+            var lastUnderruns = t.underrunCount
             t.play()
             while (running) {
                 var out = gain.process(jitter.pop())
                 out = mixTone(out)
                 // Blocks until the speaker has room: this is what paces the loop.
-                if (t.write(out, 0, out.size) < 0) break
+                if (t.write(out, 0, out.size) <= 0) break
                 val u = t.underrunCount
                 if (u > lastUnderruns) {
                     lastUnderruns = u
@@ -182,7 +191,6 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
                     if (frames < MAX_PLAYBACK_FRAMES) frames = applyQueue(t, frames + 1)
                 }
             }
-        } catch (_: Exception) {
         } finally {
             track = null
             runCatching { t.stop() }
@@ -225,5 +233,7 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
         const val PLAYBACK_START_FRAMES = 2
         /** Never let the speaker queue grow past this (100 ms). */
         const val MAX_PLAYBACK_FRAMES = 10
+        /** Wait before opening a failed mic or speaker again; shorter than the join in [stop]. */
+        private const val REOPEN_MS = 250L
     }
 }

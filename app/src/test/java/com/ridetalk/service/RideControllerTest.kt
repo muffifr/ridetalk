@@ -171,6 +171,29 @@ class RideControllerTest {
     }
 
     @Test
+    fun strayAudio_afterANewLink_isToldToStopAgain() = runTest {
+        val p = FakePorts()
+        val c = controller(p)
+        c.linkUp(); c.remote(Msg.Answered(9)); runCurrent()
+        c.linkDown(); c.linkUp(); c.remote(Msg.Answered(9)); runCurrent()
+        assertEquals(listOf<Msg>(Msg.HangUp(9), Msg.HangUp(9)), p.sent)
+    }
+
+    @Test
+    fun realCallUp_noRideTakesTheHelmet() = runTest {
+        val p = FakePorts()
+        val c = controller(p)
+        c.linkUp(); c.realCallAnswered(); c.remote(Msg.Start(7, "Sam")); c.startRide(); runCurrent()
+        assertEquals(State.Idle, c.ui.value.state)
+        assertEquals(listOf<Msg>(Msg.Reject(7)), p.sent)
+        assertTrue(p.calls.isEmpty())
+
+        c.realCallEnded(); c.remote(Msg.Start(8, "Sam")); runCurrent()
+        assertEquals(State.WaitingForPartner, c.ui.value.state)
+        c.hangUp(); runCurrent()
+    }
+
+    @Test
     fun strayControlMessage_whileIdle_toldToStop_butHangUpIsNot() = runTest {
         val p = FakePorts()
         val c = controller(p)

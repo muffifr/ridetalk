@@ -58,6 +58,8 @@ class RideSession(
     private var remoteAnswered = false
     /** State to return to when the link comes back. */
     private var beforeReconnect: State = State.Live
+    /** The last thing we told the partner was that this phone is on hold. */
+    private var toldHold = false
 
     fun handle(e: Event): List<Effect> {
         if (state == State.Ended) return emptyList()
@@ -73,14 +75,33 @@ class RideSession(
             Event.ReconnectTimeout -> if (state == State.Reconnecting) {
                 end(listOf(Effect.StopAudio, Effect.PlayTone(Tone.Ended), Effect.Disconnect))
             } else emptyList()
-            Event.LocalHold -> if (state == State.Live) {
-                state = State.OnHold
-                listOf(Effect.Send(Msg.Hold(id())), Effect.SetHold, Effect.StopAudio)
-            } else emptyList()
-            Event.LocalUnhold -> if (state == State.OnHold) {
-                state = State.Live
-                listOf(Effect.Send(Msg.Unhold(id())), Effect.SetActive, Effect.StartAudio)
-            } else emptyList()
+            Event.LocalHold -> when {
+                state == State.Live -> {
+                    state = State.OnHold
+                    toldHold = true
+                    listOf(Effect.Send(Msg.Hold(id())), Effect.SetHold, Effect.StopAudio)
+                }
+                // The real call still gets the helmet; the partner is told once the link is back.
+                state == State.Reconnecting && beforeReconnect == State.Live -> {
+                    beforeReconnect = State.OnHold
+                    listOf(Effect.SetHold, Effect.StopAudio)
+                }
+                // A call placed from this phone goes off-hook without ringing first.
+                ringing() -> rejectLocally()
+                else -> emptyList()
+            }
+            Event.LocalUnhold -> when {
+                state == State.OnHold -> {
+                    state = State.Live
+                    toldHold = false
+                    listOf(Effect.Send(Msg.Unhold(id())), Effect.SetActive, Effect.StartAudio)
+                }
+                state == State.Reconnecting && beforeReconnect == State.OnHold -> {
+                    beforeReconnect = State.Live
+                    listOf(Effect.SetActive, Effect.StartAudio)
+                }
+                else -> emptyList()
+            }
         }
     }
 
@@ -120,10 +141,12 @@ class RideSession(
                 rideId = m.rideId
                 return ring()
             }
-            if (state == State.Ringing && startedLocally && !localAnswered && !remoteAnswered) {
+            if (ringing() && startedLocally && !remoteAnswered) {
                 // Both tapped Start ride at once: both phones keep the lower id, one ride.
-                rideId = minOf(id(), m.rideId)
-                return emptyList()
+                if (m.rideId >= id()) return emptyList()
+                rideId = m.rideId
+                // We may have answered already, but for the id we just dropped.
+                return if (localAnswered) listOf(Effect.Send(Msg.Answered(m.rideId))) else emptyList()
             }
         }
         if (m.rideId != rideId) return stale(m)
@@ -176,7 +199,15 @@ class RideSession(
     private fun onLinkRestored(): List<Effect> {
         if (state != State.Reconnecting) return emptyList()
         state = beforeReconnect
-        return listOf(Effect.CancelTimer(TimerKind.Reconnect))
+        // Say where this phone stands: a hold may have begun or ended meanwhile, and a partner whose ride
+        // ended meanwhile answers any message of this ride with a hang-up (Answered changes nothing for one still in it).
+        val now = when {
+            state == State.OnHold -> Msg.Hold(id())
+            toldHold -> Msg.Unhold(id())
+            else -> Msg.Answered(id())
+        }
+        toldHold = state == State.OnHold
+        return listOf(Effect.CancelTimer(TimerKind.Reconnect), Effect.Send(now))
     }
 
     private fun cancelTimers(): List<Effect> = when (state) {

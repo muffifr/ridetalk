@@ -79,7 +79,8 @@ class RideService : Service() {
         route = HelmetRoute(this, PocService::log)
         volumes = RideVolumes(this, PocService::log)
         controller = RideController(scope, Ports(), ::config, log = PocService::log)
-        link.savedPartner = store::find
+        // During a ride only its own partner may link: another one would take over while it reconnects.
+        link.savedPartner = { id -> if (rideActive()) null else store.find(id) }
         link.onMsg = { m ->
             when (m) {
                 is Msg.Audio -> controller.remoteAudio(m, ::play)
@@ -161,7 +162,10 @@ class RideService : Service() {
                 val wait = if (link.linkedId != null) BYE_MS else 0L
                 if (wait > 0) link.send(Msg.Bye())
                 main.postDelayed({
-                    if (pairing.value) link.startPairing(prefs.myName, prefs.myPic) { found.value = it }
+                    if (pairing.value) link.startPairing(prefs.myName, prefs.myPic) {
+                        found.value = it
+                        if (it.isNotEmpty()) linkError.value = null
+                    }
                 }, wait)
             }
             ACTION_PAIR_STOP -> {
@@ -209,6 +213,8 @@ class RideService : Service() {
                 arm()
             }
         }
+        // The action may have changed what the notification says (pairing, disconnected) without a ride event.
+        updateNotification(ui.value)
         return START_STICKY
     }
 
@@ -236,7 +242,8 @@ class RideService : Service() {
         when {
             want != null -> {
                 calls.start()
-                link.arm(want, prefs.myName, prefs.myPic)
+                // A new name or picture means linking again: not in the middle of a ride.
+                if (linked == null || !rideActive()) link.arm(want, prefs.myName, prefs.myPic)
             }
             store.all().isNotEmpty() -> {
                 calls.start()
@@ -251,6 +258,8 @@ class RideService : Service() {
 
     /** The partner tapped Disconnect (or connected to someone else): disconnect here too, then wait free. */
     private fun partnerLeft() {
+        // We're leaving too, maybe for another partner: don't switch that off.
+        if (leaving) return
         PocService.log("${store.get()?.name ?: "Partner"} disconnected, so this phone disconnects too")
         prefs.linkOn = false
         controller.hangUp()
@@ -284,6 +293,8 @@ class RideService : Service() {
     private inner class Ports : RidePorts {
         override fun showIncoming(partnerName: String) = PocService.log("Joining ride with $partnerName")
         override fun setActive() {
+            // A helmet test would keep playing the rider's own voice back over the ride.
+            PocService.endForRide()
             route.start()
             startRideVolumes()
         }
