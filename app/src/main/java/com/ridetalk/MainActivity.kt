@@ -173,7 +173,9 @@ class MainActivity : ComponentActivity() {
                     myPic = prefs.myPic,
                     partners = partnerList,
                     onAddRider = { RideService.addRider(this, it) },
+                    onSaveRider = { RideService.saveRider(this, it.id) },
                     onRemoveRider = { RideService.removeRider(this, it.id) },
+                    onMuteMic = { RideService.setMicMuted(this, it) },
                     onMute = { r, on -> RideService.setMuted(this, r.id, on) },
                     onConnectTo = { p ->
                         group = listOf(p)
@@ -220,6 +222,7 @@ class MainActivity : ComponentActivity() {
                 )
                 Screen.Pair -> {
                     var confirmed by remember { mutableStateOf(false) }
+                    val addingToRide = rememberSaveable { riding }
                     DisposableEffect(Unit) {
                         // Rotating keeps the search going: a partner who already tapped Confirm no longer announces
                         // itself, so a fresh search would never find it again.
@@ -237,7 +240,7 @@ class MainActivity : ComponentActivity() {
                             prefs.linkOn = true
                             linkOn = true
                             RideService.confirmPair(this@MainActivity, it)
-                            partners.set(it)
+                            if (addingToRide) partners.save(it) else partners.set(it)
                             refresh()
                             screen = Screen.Home
                         },

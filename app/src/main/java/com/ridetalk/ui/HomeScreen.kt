@@ -169,8 +169,10 @@ fun HomeScreen(
     partners: List<Partner> = emptyList(),
     onConnectTo: (Partner) -> Unit = {},
     onAddRider: (Partner) -> Unit = {},
+    onSaveRider: (Rider) -> Unit = {},
     onRemoveRider: (Rider) -> Unit = {},
     onMute: (Rider, Boolean) -> Unit = { _, _ -> },
+    onMuteMic: (Boolean) -> Unit = {},
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
     onHangUp: () -> Unit,
@@ -186,9 +188,9 @@ fun HomeScreen(
     val riding = rideActive(ride.state)
     val testCall = phase != CallPhase.Idle
     val who = partner ?: ride.partnerName
-    val headline = rideHeadline(ride.state, who ?: "your partner", group = ride.riders.size > 1, hosting = ride.hosting)
+    val headline = rideHeadline(ride.state, who ?: "your partner", group = ride.riders.size > 1, hosting = ride.hosting, micMuted = ride.micMuted)
         ?: homeHeadline(phase, state, partner, ride.linkUp, route, linkOn = linkOn)
-    val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp)
+    val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp, ride.micMuted)
 
     // With a group already, a tap on another partner can mean add them or switch to them, so ask.
     var picked by remember { mutableStateOf<Partner?>(null) }
@@ -212,9 +214,14 @@ fun HomeScreen(
             headline = headline,
             live = riding || testCall,
         ) {
-            // During a ride (or the helmet test call) the screen is just the status and Hang up.
+            // During a ride (or the helmet test call) the screen is just the status, the mic and Hang up.
             when {
                 riding -> {
+                    BigActionButton(
+                        if (ride.micMuted) "Unmute me" else "Mute me",
+                        if (ride.micMuted) RideIcons.MicOff else RideIcons.Mic,
+                        onClick = { onMuteMic(!ride.micMuted) },
+                    )
                     BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUpRide, danger = true)
                     AudioLine(state)
                     QuietButton("End ride and disconnect", onDisconnect, Modifier.fillMaxWidth().heightIn(min = 52.dp))
@@ -239,7 +246,7 @@ fun HomeScreen(
             }
         }
         if (riding) {
-            RidersOnRide(ride, partners, onMute, onAddRider)
+            RidersOnRide(ride, partners, onMute, onSaveRider, onAddRider, onPair)
             RideVolumeCard()
         }
         if (riding || testCall) return@Column

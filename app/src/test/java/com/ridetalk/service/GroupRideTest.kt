@@ -18,12 +18,14 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class GroupRideTest {
 
-    private inner class Phone(val id: String, val scope: TestScope, group: List<String>) : RidePorts {
+    private inner class Phone(val id: String, val scope: TestScope, var group: List<String>) : RidePorts {
         val links = mutableSetOf<String>()
+        /** Partners saved from a call, on top of the group. */
+        val saved = mutableSetOf<String>()
         var audioOn = false
         /** Whose voice this rider heard. */
         val heard = mutableListOf<String>()
-        val c = RideController(scope, this, { RideController.Config(id, group.map { Partner(it, it.uppercase()) }) }, id, { id.hashCode().toLong() })
+        val c = RideController(scope, this, { RideController.Config(id, group.map { Partner(it, it.uppercase()) }) }, id, { id.hashCode().toLong() }, { it in group || it in saved })
         val state get() = c.ui.value.state
 
         override fun showIncoming(partnerName: String) {}
@@ -43,6 +45,7 @@ class GroupRideTest {
         }
 
         fun rider(other: String) = c.ui.value.riders.first { it.id == other }
+        fun save(other: String) { saved += other; c.partnerSaved(other) }
         fun talk() = repeat(2) { c.capturedFrame(ByteArray(320)) }
     }
 
@@ -158,6 +161,33 @@ class GroupRideTest {
     }
 
     @Test
+    fun ownMic_mutedAndUnmuted() = runTest {
+        group()
+        start("h")
+        for (p in listOf("h", "a")) {
+            val me = phones.getValue(p)
+            me.c.setMicMuted(true); runCurrent()
+            assertTrue(me.c.ui.value.micMuted)
+            val heard = talkRound()
+            assertEquals("still hears the others", phones.keys - p, heard[p])
+            for (o in phones.keys - p) assertEquals("heard by $o", phones.keys - o - p, heard[o])
+            me.c.setMicMuted(false); runCurrent()
+            assertEveryoneHearsEveryone(talkRound())
+        }
+    }
+
+    @Test
+    fun ownMic_isOnAgainForTheNextRide() = runTest {
+        group(listOf("a"))
+        start("h")
+        phones.getValue("a").c.setMicMuted(true); runCurrent()
+        phones.getValue("h").c.hangUp(); runCurrent()
+        start("h")
+        assertFalse(phones.getValue("a").c.ui.value.micMuted)
+        assertEveryoneHearsEveryone(talkRound())
+    }
+
+    @Test
     fun mute_endsWithTheRide() = runTest {
         group(listOf("a"))
         start("h")
@@ -218,6 +248,53 @@ class GroupRideTest {
         link("h", "c")
         assertEquals(State.Live, phones.getValue("c").state)
         assertEveryoneHearsEveryone(talkRound())
+    }
+
+    @Test
+    fun pair_theGuestAddsAThirdMidRide_andBecomesTheHost() = runTest {
+        group(listOf("a"))
+        start("h")
+        val a = phones.getValue("a")
+        assertTrue(a.c.ui.value.canAddRider)
+        val ride = a.c.liveRideId
+        a.group = listOf("h", "c")
+        phones["c"] = Phone("c", this, listOf("a"))
+        cut("h", "a")
+        link("a", "h")
+        link("a", "c")
+        assertTrue(a.c.ui.value.hosting)
+        assertEquals("the same ride goes on", ride, phones.getValue("h").c.liveRideId)
+        assertFalse("now a guest in a group", phones.getValue("h").c.ui.value.canAddRider)
+        assertEveryoneHearsEveryone(talkRound())
+    }
+
+    @Test
+    fun savingAnotherGuest_onlyTheyAreTold() = runTest {
+        group()
+        start("h")
+        val (a, b, c) = listOf("a", "b", "c").map(phones::getValue)
+        a.save("b"); runCurrent()
+        assertTrue(b.rider("a").savedYou)
+        assertFalse(a.rider("b").savedYou)
+        assertFalse(c.rider("a").savedYou)
+        b.save("a"); runCurrent()
+        assertTrue(a.rider("b").savedYou)
+    }
+
+    @Test
+    fun savingSomeoneWhoHadSavedYouBefore_bothKnow() = runTest {
+        group()
+        phones.getValue("b").saved += "a"
+        phones.getValue("a").save("b"); runCurrent()
+        assertTrue(phones.getValue("a").rider("b").savedYou)
+        assertTrue(phones.getValue("b").rider("a").savedYou)
+    }
+
+    @Test
+    fun save_inSomeoneElsesName_isNotPassedOn() = runTest {
+        group()
+        phones.getValue("h").c.remote("a", Msg.Save("c", "b")); runCurrent()
+        assertFalse(phones.getValue("b").rider("c").savedYou)
     }
 
     @Test
