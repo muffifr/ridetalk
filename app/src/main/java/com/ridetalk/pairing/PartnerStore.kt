@@ -5,7 +5,7 @@ import java.util.UUID
 
 /**
  * This phone's id and every partner it has paired with, kept across restarts.
- * One of them is the current partner: the one the link is (or was last) connected to.
+ * Some of them are the current group: the riders the link is (or was last) set up for.
  */
 class PartnerStore(context: Context) {
     private val p = context.getSharedPreferences("partner", Context.MODE_PRIVATE)
@@ -24,21 +24,38 @@ class PartnerStore(context: Context) {
     @Synchronized
     fun all(): List<Partner> = PartnerList.decode(p.getString(KEY_LIST, null))
 
-    /** The current partner, or null when none is saved. */
+    /** The riders to link with: one for a pair, more when this phone hosts a group. Empty only when none is saved. */
     @Synchronized
-    fun get(): Partner? {
+    fun group(): List<Partner> {
         val list = all()
-        val id = p.getString(KEY_CURRENT, null)
-        return list.firstOrNull { it.deviceId == id } ?: list.firstOrNull()
+        val ids = p.getString(KEY_CURRENT, null).orEmpty().split(',')
+        return list.filter { it.deviceId in ids }.ifEmpty { list.take(1) }
     }
 
     fun find(deviceId: String): Partner? = all().firstOrNull { it.deviceId == deviceId }
 
-    /** Saves [partner] (new or updated) and makes it the current one. */
+    /** Saves [partner] (new or updated) and makes it the only one in the group. */
     @Synchronized
     fun set(partner: Partner) {
         p.edit().putString(KEY_LIST, PartnerList.encode(PartnerList.put(all(), partner)))
             .putString(KEY_CURRENT, partner.deviceId).apply()
+    }
+
+    /** Adds a saved partner to the group, up to [MAX_RIDERS] with this phone. False when the group is full. */
+    @Synchronized
+    fun addToGroup(deviceId: String): Boolean {
+        val ids = group().map { it.deviceId }
+        if (deviceId in ids) return true
+        if (ids.size >= MAX_RIDERS - 1 || find(deviceId) == null) return false
+        p.edit().putString(KEY_CURRENT, (ids + deviceId).joinToString(",")).apply()
+        return true
+    }
+
+    /** Takes a rider out of the group; they stay saved. The last one can't be taken out: disconnect instead. */
+    @Synchronized
+    fun removeFromGroup(deviceId: String) {
+        val ids = group().map { it.deviceId } - deviceId
+        if (ids.isNotEmpty()) p.edit().putString(KEY_CURRENT, ids.joinToString(",")).apply()
     }
 
     /** New name or picture for a saved partner; does nothing for one that isn't saved. */

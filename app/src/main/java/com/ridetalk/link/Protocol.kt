@@ -1,8 +1,11 @@
 package com.ridetalk.link
 
+import com.ridetalk.pairing.ProfilePic
+import com.ridetalk.service.Rider
+import com.ridetalk.service.RiderLink
 import java.nio.ByteBuffer
 
-/** Messages exchanged between the two phones. Every message belongs to one ride. */
+/** Messages exchanged between linked phones. Every message belongs to one ride. */
 sealed class Msg {
     abstract val rideId: Long
 
@@ -16,15 +19,26 @@ sealed class Msg {
     /** The other rider tapped Disconnect (or connected to someone else): this phone lets go of the link too. */
     data class Bye(override val rideId: Long = 0) : Msg()
 
-    /** 20 ms of 16 kHz mono PCM16 voice. */
-    class Audio(override val rideId: Long, val seq: Int, val pcm: ByteArray) : Msg() {
-        override fun toString() = "Audio(rideId=$rideId, seq=$seq, ${pcm.size} bytes)"
+    /** The host tells its group who is in it and how each of them is doing. Not about one ride. */
+    data class Riders(val riders: List<Rider>, override val rideId: Long = 0) : Msg()
+
+    /**
+     * 16 kHz mono PCM16 voice: one or more 10 ms frames, [seq] being the first one's number.
+     * [speaker] says whose voice it is ([speakerOf]), since a host passes on its group's voices.
+     */
+    class Audio(override val rideId: Long, val seq: Int, val speaker: Int, val pcm: ByteArray) : Msg() {
+        override fun toString() = "Audio(rideId=$rideId, seq=$seq, speaker=$speaker, ${pcm.size} bytes)"
+    }
+
+    companion object {
+        fun speakerOf(deviceId: String): Int = deviceId.hashCode()
     }
 }
 
 /**
  * Wire format: 1 type byte, 8-byte ride id (big-endian), then the payload.
- * Audio payload = 4-byte seq + PCM bytes. Start payload = UTF-8 name.
+ * Audio payload = 4-byte seq + 4-byte speaker + PCM bytes. Start payload = UTF-8 name.
+ * Riders payload = UTF-8 lines of id, name, picture code and link state, separated by tabs.
  */
 object Protocol {
     private const val START: Byte = 1
@@ -33,8 +47,10 @@ object Protocol {
     private const val HANG_UP: Byte = 4
     private const val HOLD: Byte = 5
     private const val UNHOLD: Byte = 6
-    private const val AUDIO: Byte = 7
+    // 7 was audio without a speaker, up to 0.2.11.
     private const val BYE: Byte = 8
+    private const val AUDIO: Byte = 9
+    private const val RIDERS: Byte = 10
     private const val HEADER = 9
 
     fun encode(m: Msg): ByteArray = when (m) {
@@ -48,7 +64,13 @@ object Protocol {
         is Msg.Hold -> header(HOLD, m.rideId, 0).array()
         is Msg.Unhold -> header(UNHOLD, m.rideId, 0).array()
         is Msg.Bye -> header(BYE, m.rideId, 0).array()
-        is Msg.Audio -> header(AUDIO, m.rideId, 4 + m.pcm.size).putInt(m.seq).put(m.pcm).array()
+        is Msg.Riders -> {
+            val lines = m.riders.joinToString("\n") {
+                "${it.id}\t${it.name.replace('\t', ' ').replace('\n', ' ')}\t${it.pic.encode()}\t${it.link.name}"
+            }.toByteArray(Charsets.UTF_8)
+            header(RIDERS, m.rideId, lines.size).put(lines).array()
+        }
+        is Msg.Audio -> header(AUDIO, m.rideId, 8 + m.pcm.size).putInt(m.seq).putInt(m.speaker).put(m.pcm).array()
     }
 
     fun decode(b: ByteArray): Msg? {
@@ -65,12 +87,21 @@ object Protocol {
             UNHOLD -> Msg.Unhold(id)
             BYE -> Msg.Bye(id)
             AUDIO -> {
-                if (b.size < HEADER + 4) return null
+                if (b.size < HEADER + 8) return null
                 val seq = buf.getInt()
-                Msg.Audio(id, seq, b.copyOfRange(HEADER + 4, b.size))
+                val speaker = buf.getInt()
+                Msg.Audio(id, seq, speaker, b.copyOfRange(HEADER + 8, b.size))
             }
+            RIDERS -> Msg.Riders(String(b, HEADER, b.size - HEADER, Charsets.UTF_8).lines().mapNotNull(::rider), id)
             else -> null
         }
+    }
+
+    private fun rider(line: String): Rider? {
+        val f = line.split('\t')
+        if (f.size < 4 || f[0].isBlank()) return null
+        val link = RiderLink.entries.firstOrNull { it.name == f[3] } ?: return null
+        return Rider(f[0], f[1].ifBlank { "Rider" }, ProfilePic.decode(f[2]) ?: ProfilePic(), link)
     }
 
     private fun header(type: Byte, rideId: Long, payload: Int): ByteBuffer =

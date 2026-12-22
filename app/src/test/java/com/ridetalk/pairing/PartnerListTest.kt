@@ -37,11 +37,13 @@ class PartnerListTest {
 
     @Test
     fun freeFlag_roundTrips_andKeepsNameAndPic() {
-        val info = EndpointInfo.format("s-1", "Sara", sara.pic, free = true)
-        assertTrue(EndpointInfo.isFree(info))
-        assertEquals(sara, EndpointInfo.parse(info))
-        val armed = EndpointInfo.format("s-1", "Sara", sara.pic)
-        assertFalse(EndpointInfo.isFree(armed))
-        assertEquals(sara, EndpointInfo.parse(armed))
+        val free = EndpointInfo.parseAnnounce(EndpointInfo.announce("s-1", "Sara", sara.pic, emptyList(), linked = false))!!
+        assertTrue(free.free)
+        assertEquals(sara, free.partner)
+        val armed = EndpointInfo.parseAnnounce(EndpointInfo.announce("s-1", "Sara", sara.pic, listOf("o-2", "x"), linked = true))!!
+        assertFalse(armed.free)
+        assertTrue(armed.linked)
+        assertEquals(setOf(EndpointInfo.tag("o-2"), EndpointInfo.tag("x")), armed.invites)
+        assertEquals(sara, armed.partner)
     }
 }

@@ -163,7 +163,8 @@ class RideSessionTest {
             s.handle(LinkLost),
         )
         assertEquals(State.Reconnecting, s.state)
-        assertEquals(listOf(CancelTimer(TimerKind.Reconnect)), s.handle(LinkRestored))
+        // Answered lets a partner whose ride ended meanwhile say so; one still in the ride ignores it.
+        assertEquals(listOf(CancelTimer(TimerKind.Reconnect), Send(Msg.Answered(id))), s.handle(LinkRestored))
         assertEquals(State.Live, s.state)
     }
 
@@ -217,6 +218,35 @@ class RideSessionTest {
     }
 
     @Test
+    fun realCallAnsweredWhileReconnecting_getsTheHelmet() {
+        val s = live()
+        s.handle(LinkLost)
+        assertEquals(listOf(SetHold, StopAudio), s.handle(LocalHold))
+        assertEquals(listOf(CancelTimer(TimerKind.Reconnect), Send(Msg.Hold(id))), s.handle(LinkRestored))
+        assertEquals(State.OnHold, s.state)
+        assertEquals(listOf(Send(Msg.Unhold(id)), SetActive, StartAudio), s.handle(LocalUnhold))
+        assertEquals(State.Live, s.state)
+    }
+
+    @Test
+    fun realCallEndsWhileReconnecting_rideComesOffHold() {
+        val s = live()
+        s.handle(LocalHold)
+        s.handle(LinkLost)
+        assertEquals(listOf(SetActive, StartAudio), s.handle(LocalUnhold))
+        assertEquals(listOf(CancelTimer(TimerKind.Reconnect), Send(Msg.Unhold(id))), s.handle(LinkRestored))
+        assertEquals(State.Live, s.state)
+    }
+
+    @Test
+    fun realCallPlacedWhileWaiting_rejectsRide() {
+        val s = session(autoAnswer = true)
+        s.handle(LocalStart(id))
+        assertEquals(listOf(CancelTimer(TimerKind.Ring), Send(Msg.Reject(id)), Disconnect), s.handle(LocalHold))
+        assertEquals(State.Ended, s.state)
+    }
+
+    @Test
     fun remoteHold_playsTone() {
         val s = live()
         assertEquals(listOf(StopAudio, PlayTone(Tone.OnHold)), s.handle(Remote(Msg.Hold(id))))
@@ -241,31 +271,20 @@ class RideSessionTest {
     }
 
     @Test
-    fun simultaneousStart_keepsLowerRideId() {
-        // our id is higher: adopt theirs, no second ring
-        val a = session()
-        a.handle(LocalStart(200L))
-        assertEquals(emptyList<Effect>(), a.handle(Remote(Msg.Start(100L, "Pillion"))))
-        assertEquals(100L, a.rideId)
-        assertEquals(State.Ringing, a.state)
-
-        // our id is lower: keep ours
-        val b = session()
-        b.handle(LocalStart(100L))
-        assertEquals(emptyList<Effect>(), b.handle(Remote(Msg.Start(200L, "Rider"))))
-        assertEquals(100L, b.rideId)
-
-        // after adopting, answers for the kept id are accepted
-        a.handle(LocalAnswer)
-        a.handle(Remote(Msg.Answered(100L)))
-        assertEquals(State.Live, a.state)
+    fun startFromTheHost_whileWaiting_replacesOurRide() {
+        val s = session(autoAnswer = true)
+        s.handle(LocalStart(200L))
+        assertEquals(listOf(Send(Msg.Answered(300L))), s.handle(Remote(Msg.Start(300L, "Pillion"))))
+        s.handle(Remote(Msg.Answered(300L)))
+        assertEquals(State.Live, s.state)
+        assertEquals(300L, s.rideId)
     }
 
     @Test
     fun staleRideId_onReconnect_endsSession() {
         // Phone A already ended ride 100 and is idle; phone B is still reconnecting on ride 100.
         val idleA = session()
-        assertEquals(listOf(Send(Msg.HangUp(id))), idleA.handle(Remote(Msg.Audio(id, 7, ByteArray(640)))))
+        assertEquals(listOf(Send(Msg.HangUp(id))), idleA.handle(Remote(Msg.Audio(id, 7, 1, ByteArray(640)))))
         assertEquals(State.Idle, idleA.state)
 
         val b = live()

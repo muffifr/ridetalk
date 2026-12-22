@@ -1,5 +1,7 @@
 package com.ridetalk.ui
 
+import com.ridetalk.service.Rider
+import com.ridetalk.service.RiderLink
 import com.ridetalk.session.State
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -39,9 +41,12 @@ class RideStatusTest {
     }
 
     @Test
-    fun partnerRows() {
-        assertEquals("Linked", partnerRowDetail(current = true, linkUp = true))
-        assertEquals("Looking for their phone", partnerRowDetail(current = true, linkUp = false))
-        assertEquals("Tap to connect", partnerRowDetail(current = false, linkUp = true))
+    fun riderRows() {
+        val r = Rider("s", "Sam", link = RiderLink.InRide)
+        assertEquals("In the ride", riderDetail(r, riding = true))
+        assertEquals("Muted for you", riderDetail(r.copy(muted = true), riding = true))
+        assertEquals("On a phone call", riderDetail(r.copy(link = RiderLink.OnHold), riding = true))
+        assertEquals("Linked", riderDetail(r.copy(link = RiderLink.Linked), riding = false))
+        assertEquals("Looking for their phone", riderDetail(r.copy(link = RiderLink.Searching), riding = false))
     }
 }

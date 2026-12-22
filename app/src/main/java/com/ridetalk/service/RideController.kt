@@ -1,7 +1,11 @@
 package com.ridetalk.service
 
+import com.ridetalk.audio.AudioEngine
 import com.ridetalk.audio.Tones
 import com.ridetalk.link.Msg
+import com.ridetalk.pairing.MAX_RIDERS
+import com.ridetalk.pairing.Partner
+import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.session.Effect
 import com.ridetalk.session.Event
 import com.ridetalk.session.RideSession
@@ -13,25 +17,50 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
+enum class RiderLink { Searching, Linked, InRide, OnHold }
+
+/** Another rider in this phone's group. [muted]: this phone doesn't play their voice; everyone else still hears them. */
+data class Rider(
+    val id: String,
+    val name: String,
+    val pic: ProfilePic = ProfilePic(),
+    val link: RiderLink = RiderLink.Searching,
+    val muted: Boolean = false,
+)
+
 /** What the app screen shows about rides. */
 data class RideUiState(
     val state: State = State.Idle,
+    /** At least one rider is linked. */
     val linkUp: Boolean = false,
+    /** The other riders' names, as one phrase. */
     val partnerName: String? = null,
-)
+    /** Everyone in the group but this phone. When not [hosting], the first one is the host. */
+    val riders: List<Rider> = emptyList(),
+    /** The others link to this phone (or will); only the host adds or removes riders. */
+    val hosting: Boolean = true,
+) {
+    val canAddRider: Boolean get() = riders.size < MAX_RIDERS - 1 && (hosting || (riders.size == 1 && state == State.Idle))
+}
 
-/** The Android pieces a ride drives: the call system, the phone-to-phone link and the audio. */
+/** "Sam", "Sam and Omar", "Sam, Omar and Lina"; null for nobody. */
+fun groupName(names: List<String>): String? = when (names.size) {
+    0 -> null
+    1 -> names[0]
+    else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+}
+
+/** The Android pieces a ride drives: the call system, the links to the other phones and the audio. */
 interface RidePorts {
     fun showIncoming(partnerName: String)
     fun setActive()
     fun setHold()
     fun disconnect()
-    fun send(m: Msg)
+    fun send(to: Collection<String>, m: Msg)
     fun startAudio()
     fun stopAudio()
     fun playTone(t: Tone)
@@ -40,117 +69,330 @@ interface RidePorts {
 /**
  * Runs rides: creates a [RideSession] for each one, feeds it events and carries out its effects.
  *
+ * The phones form a star. A guest is linked only to the host; the host passes every guest's voice on to the
+ * other guests and tells them who is in the group ([Msg.Riders]). The session sees one partner: this class
+ * tracks each rider and tells the session "lost", "on hold" or "hung up" only when that holds for all of them.
+ *
  * Every event goes through [scope], which must be single-threaded, so the session is never touched
  * from two threads. Timers are coroutines on the same scope. The two audio paths skip the queue
- * (docs/latency.md): [capturedFrame] and [remoteAudio] only read [liveRideId].
+ * (docs/latency.md): [capturedFrame] and [remoteAudio] only read [wire].
  */
 class RideController(
     private val scope: CoroutineScope,
     private val ports: RidePorts,
     private val config: () -> Config?,
+    private val myId: String,
     private val newRideId: () -> Long = { Random.nextLong(1, Long.MAX_VALUE) },
     /** Step-by-step ride log, for the Test log screen. */
     private val log: (String) -> Unit = {},
 ) {
-    /** Null when there is no partner. */
-    data class Config(val partnerName: String, val myName: String)
-
-    private val _ui = MutableStateFlow(RideUiState(partnerName = config()?.partnerName))
-    val ui: StateFlow<RideUiState> = _ui
+    /** Null when there is no partner. [riders]: who this phone links with; for a guest, just the host. */
+    data class Config(val myName: String, val riders: List<Partner>)
 
     private var session: RideSession? = null
     private val timers = mutableMapOf<TimerKind, Job>()
-    private val seq = AtomicInteger()
-    /** Rides we already told to hang up, so stray audio doesn't trigger 50 messages a second. */
-    private val toldToStop = ArrayDeque<Long>()
+    /** Counts 10 ms frames. Starts from the clock, so a rider who comes back mid-ride isn't taken for late audio. */
+    private val seq = AtomicInteger((System.currentTimeMillis() / AudioEngine.FRAME_MS and 0x3FFFFFFF).toInt())
+    /** Rides we already told a rider to hang up, so stray audio doesn't trigger 50 messages a second. */
+    private val toldToStop = ArrayDeque<Pair<String, Long>>()
+    /** Rides this rider hung up: a host's invitation back into one of them is declined. */
+    private val left = ArrayDeque<Long>()
 
-    /** The ride id while audio flows, read from the audio threads. */
-    @Volatile var liveRideId: Long? = null
-        private set
+    /** A real phone call is ringing or up. */
+    private var realCall = false
+
+    private val linked = linkedSetOf<String>()
+    private var hosting = true
+    /** What the host last said about the group; empty on the host itself. */
+    private var roster = emptyList<Rider>()
+    private var sentRoster = emptyList<Rider>()
+
+    // About the current ride:
+    /** Riders this ride includes who haven't hung up. */
+    private val asked = mutableSetOf<String>()
+    /** Those who answered. */
+    private val joined = mutableSetOf<String>()
+    private val held = mutableSetOf<String>()
+    private val muted = mutableSetOf<String>()
+    /** The session was told the others are on hold. */
+    private var allHeld = false
+
+    private val _ui = MutableStateFlow(uiState())
+    val ui: StateFlow<RideUiState> = _ui
+
+    /** What the audio threads need to know about the ride. */
+    private class Wire(
+        val rideId: Long,
+        val live: Boolean,
+        val hosting: Boolean,
+        /** Phones to send voice to. */
+        val peers: Set<String>,
+        val muted: Set<Int>,
+        /** More than two riders: send 20 ms at a time, to halve the messages the host has to pass on. */
+        val pairFrames: Boolean,
+    )
+
+    @Volatile private var wire: Wire? = null
+
+    /** The ride id while audio flows. */
+    val liveRideId: Long? get() = wire?.takeIf { it.live }?.rideId
 
     // ---- inputs ----
 
-    /** The rider tapped Start ride. Needs the link to the partner. */
+    /** The rider tapped Start ride. Needs a link to someone. */
     fun startRide() = post {
-        if (session != null || !_ui.value.linkUp) return@post
+        if (session != null || linked.isEmpty()) return@post
+        if (realCall) return@post log("Ride not started: a phone call is using the helmet")
+        left.clear()
         val s = newSession() ?: return@post
+        asked += linked
         run(s, Event.LocalStart(newRideId()))
     }
 
-    /** Hang up from the app. */
-    fun hangUp() = post { session?.let { run(it, Event.LocalHangUp) } }
+    /** Hang up from the app: a guest leaves the ride, the host ends it for everyone. */
+    fun hangUp() = post {
+        session?.let { s ->
+            s.rideId?.let { left.addLast(it); if (left.size > 8) left.removeFirst() }
+            run(s, Event.LocalHangUp)
+        }
+    }
 
     /** From the call system: answer, reject, hang up, hold and unhold. */
     fun callEvent(e: Event) = post { session?.let { run(it, e) } }
 
     /** A real phone call started ringing. */
-    fun realCallRinging() = callEvent(Event.RealCallIncoming)
+    fun realCallRinging() = realCall(true, Event.RealCallIncoming)
 
     /** A real phone call was answered: the ride goes on hold. */
-    fun realCallAnswered() = callEvent(Event.LocalHold)
+    fun realCallAnswered() = realCall(true, Event.LocalHold)
 
     /** No real call is up any more: the ride comes off hold. */
-    fun realCallEnded() = callEvent(Event.LocalUnhold)
+    fun realCallEnded() = realCall(false, Event.LocalUnhold)
 
-    fun linkUp() = post {
-        _ui.update { it.copy(linkUp = true) }
-        session?.let { run(it, Event.LinkRestored) }
+    private fun realCall(up: Boolean, e: Event) = post {
+        realCall = up
+        session?.let { run(it, e) }
     }
 
-    fun linkDown() = post {
-        _ui.update { it.copy(linkUp = false) }
-        session?.let { run(it, Event.LinkLost) }
+    /** Stop or resume playing one rider's voice on this phone, for this ride. */
+    fun setMuted(id: String, on: Boolean) = post {
+        if (session == null) return@post
+        if (on) muted += id else muted -= id
+        publish()
     }
 
-    /** A control message from the partner. */
-    fun remote(m: Msg) {
-        if (m is Msg.Audio) return remoteAudio(m) {_, _ -> }
-        post {
-            val s = session
-            if (s != null) return@post run(s, Event.Remote(m))
-            when (m) {
-                is Msg.Start -> newSession()?.let { run(it, Event.Remote(m)) }
-                // A ride we're not in: tell the sender to stop, unless it already is.
-                is Msg.HangUp, is Msg.Reject, is Msg.Bye -> Unit
-                else -> tellToStop(m.rideId)
+    /** Linked to [id]; [asHost]: they connected to us. */
+    fun linkUp(id: String, asHost: Boolean) = post {
+        hosting = asHost
+        linked += id
+        // They'll say so again if they're (still) on a phone call.
+        held -= id
+        sentRoster = emptyList()
+        toldToStop.removeAll { it.first == id } // the last link may have dropped before our hang-up got through
+        val s = session
+        if (s == null) return@post publish()
+        val back = id in asked
+        if (asHost || back) asked += id
+        sync()
+        val ride = session?.rideId ?: return@post
+        // Also when they were in it already: their app may have restarted.
+        if (asHost) invite(setOf(id))
+        if (session?.state == State.OnHold) ports.send(setOf(id), Msg.Hold(ride))
+    }
+
+    fun linkDown(id: String) = post {
+        linked -= id
+        if (!hosting) roster = emptyList()
+        if (linked.isEmpty()) hosting = true
+        sync()
+    }
+
+    /** [id] left the group. */
+    fun riderGone(id: String) = post {
+        linked -= id
+        drop(id)
+        sync()
+    }
+
+    /** A control message from rider [from]. */
+    fun remote(from: String, m: Msg) = post {
+        if (m is Msg.Riders) {
+            if (!hosting) roster = m.riders.filter { it.id != myId && it.id != from }
+            return@post sync()
+        }
+        var s = session
+        if (s != null && m is Msg.Start && m.rideId != s.rideId) {
+            if (hosting) return@post invite(setOf(from)) // our ride is on: they join it instead of theirs
+            if (s.state != State.WaitingForPartner) {
+                // The host began a new ride while we still held on to the old one.
+                run(s, Event.Remote(Msg.HangUp(s.rideId ?: 0)))
+                s = null
             }
+        }
+        if (s == null) return@post when (m) {
+            is Msg.Start -> when {
+                m.rideId in left -> tellToStop(from, m.rideId)
+                // Real calls win: joining now would take the helmet away from one.
+                realCall -> ports.send(setOf(from), Msg.Reject(m.rideId))
+                else -> join(from, m)
+            }
+            // A ride we're not in: tell the sender to stop, unless it already is.
+            is Msg.HangUp, is Msg.Reject, is Msg.Bye -> Unit
+            else -> tellToStop(from, m.rideId)
+        }
+        if (m.rideId != s.rideId && m !is Msg.Start) {
+            if (m !is Msg.HangUp && m !is Msg.Reject && m !is Msg.Bye) tellToStop(from, m.rideId)
+            return@post
+        }
+        when (m) {
+            is Msg.Answered -> {
+                asked += from
+                joined += from
+                run(s, Event.Remote(m))
+                sync()
+            }
+            is Msg.HangUp, is Msg.Reject -> {
+                drop(from)
+                sync(endWith = m)
+            }
+            is Msg.Hold -> { held += from; sync() }
+            is Msg.Unhold -> { held -= from; sync() }
+            else -> run(s, Event.Remote(m))
         }
     }
 
-    /** Partner audio, on the link's thread: played at once while this ride is live. */
-    fun remoteAudio(a: Msg.Audio, play: (seq: Int, pcm: ByteArray) -> Unit) {
-        if (a.rideId == liveRideId) return play(a.seq, a.pcm)
-        post { if (session == null) tellToStop(a.rideId) }
+    /** A rider's voice, on the link's thread: passed on by the host, and played at once while this ride is live. */
+    fun remoteAudio(from: String, a: Msg.Audio, play: (Msg.Audio) -> Unit) {
+        val w = wire
+        if (w == null || a.rideId != w.rideId) return post { if (session == null) tellToStop(from, a.rideId) }.let {}
+        if (w.hosting) {
+            if (from !in w.peers) return // left or removed; their phone just doesn't know yet
+            val others = w.peers - from
+            // Also while this phone is on hold: the others keep talking.
+            if (others.isNotEmpty()) ports.send(others, a)
+        }
+        if (w.live && a.speaker !in w.muted) play(a)
     }
 
-    /** A 20 ms mic frame, on the capture thread: sent at once while live. */
+    // Only the capture thread touches these.
+    private var waiting: ByteArray? = null
+    private var waitingSeq = 0
+
+    /** A 10 ms mic frame, on the capture thread: sent at once while live, or in pairs in a bigger group. */
     fun capturedFrame(pcm: ByteArray) {
-        val id = liveRideId ?: return
-        ports.send(Msg.Audio(id, seq.getAndIncrement(), pcm))
+        val w = wire?.takeIf { it.live && it.peers.isNotEmpty() } ?: return
+        val n = seq.getAndIncrement()
+        val first = waiting?.takeIf { waitingSeq == n - 1 }
+        waiting = null
+        if (first == null && w.pairFrames) {
+            waiting = pcm
+            waitingSeq = n
+            return
+        }
+        ports.send(w.peers, Msg.Audio(w.rideId, if (first != null) n - 1 else n, me, if (first != null) first + pcm else pcm))
     }
 
-    /** The partner changed (paired again or forgotten). */
-    fun partnerChanged() = post { _ui.update { it.copy(partnerName = config()?.partnerName) } }
+    private val me = Msg.speakerOf(myId)
+
+    /** The group changed: someone added, removed, renamed or given a new picture. */
+    fun partnerChanged() = post { publish() }
 
     // ---- inner workings ----
 
-    private fun post(block: () -> Unit) {
-        scope.launch { block() }
-    }
+    private fun post(block: () -> Unit): Job = scope.launch { block() }
 
     private fun newSession(): RideSession? {
         val c = config() ?: return null
-        _ui.update { it.copy(partnerName = c.partnerName) }
-        seq.set(0)
         // No ringing: both phones join the moment a ride starts (the user's choice), so every ride answers itself.
-        return RideSession(c.partnerName, c.myName, autoAnswer = true).also { session = it }
+        return RideSession(groupName(c.riders.map { it.name }) ?: "Partner", c.myName, autoAnswer = true).also { session = it }
     }
 
-    private fun tellToStop(rideId: Long) {
-        if (rideId in toldToStop) return
-        toldToStop.addLast(rideId)
+    /** [from] started a ride: join it, and as the host bring in the rest of the group. */
+    private fun join(from: String, m: Msg.Start) {
+        val s = newSession() ?: return
+        asked += from
+        run(s, Event.Remote(m))
+        if (hosting && session != null) (linked - from).takeIf { it.isNotEmpty() }?.let(::invite)
+    }
+
+    private fun invite(ids: Set<String>) {
+        val ride = session?.rideId ?: return
+        asked += ids
+        ports.send(ids, Msg.Start(ride, config()?.myName.orEmpty()))
+        ports.send(ids, Msg.Answered(ride))
+        publish()
+    }
+
+    private fun drop(id: String) {
+        asked -= id
+        joined -= id
+        held -= id
+        muted -= id
+    }
+
+    /** Tells the session what the riders amount to, after any of them changed. */
+    private fun sync(endWith: Msg? = null) {
+        val s = session ?: return publish()
+        val waiting = s.state == State.WaitingForPartner
+        if (asked.isEmpty()) return run(s, Event.Remote(if (endWith != null && waiting) endWith else Msg.HangUp(s.rideId ?: 0)))
+        if (asked.none { it in linked }) return if (s.state == State.Reconnecting) publish() else run(s, Event.LinkLost)
+        if (s.state == State.Reconnecting) run(s, Event.LinkRestored)
+        val links = riders().map { it.link }
+        val nowHeld = RiderLink.OnHold in links && RiderLink.InRide !in links
+        if (nowHeld != allHeld) {
+            allHeld = nowHeld
+            run(s, Event.Remote(if (nowHeld) Msg.Hold(s.rideId ?: 0) else Msg.Unhold(s.rideId ?: 0)))
+        }
+        publish()
+    }
+
+    private fun tellToStop(to: String, rideId: Long) {
+        if (to to rideId in toldToStop) return
+        toldToStop.addLast(to to rideId)
         if (toldToStop.size > 8) toldToStop.removeFirst()
-        ports.send(Msg.HangUp(rideId))
+        ports.send(setOf(to), Msg.HangUp(rideId))
+    }
+
+    private fun riders(): List<Rider> {
+        val mine = config()?.riders.orEmpty().map { p ->
+            val link = when {
+                p.deviceId !in linked -> RiderLink.Searching
+                session == null || p.deviceId !in joined -> RiderLink.Linked
+                p.deviceId in held -> RiderLink.OnHold
+                else -> RiderLink.InRide
+            }
+            Rider(p.deviceId, p.name, p.pic, link, p.deviceId in muted)
+        }
+        return mine + roster.filter { r -> mine.none { it.id == r.id } }.map { it.copy(muted = it.id in muted) }
+    }
+
+    private fun uiState(): RideUiState {
+        val r = riders()
+        return RideUiState(session?.state ?: State.Idle, linked.isNotEmpty(), groupName(r.map { it.name }), r, hosting)
+    }
+
+    /** Brings the screen, the audio threads and (on the host) the guests' lists up to date. */
+    private fun publish() {
+        val u = uiState()
+        val s = session
+        val ride = s?.rideId
+        val talking = u.riders.filter { it.link == RiderLink.InRide }
+        wire = if (ride == null) null else Wire(
+            ride,
+            live = s.state == State.Live,
+            hosting = hosting,
+            // A guest's voice reaches everyone through the host, even while the host is on a phone call.
+            peers = if (hosting) talking.map { it.id }.toSet() else if (talking.isEmpty()) emptySet() else linked.toSet(),
+            muted = muted.map(Msg::speakerOf).toSet(),
+            pairFrames = u.riders.count { it.link == RiderLink.InRide || it.link == RiderLink.OnHold } > 1,
+        )
+        _ui.value = u
+        if (hosting && linked.isNotEmpty()) {
+            val now = u.riders.map { it.copy(muted = false) }
+            // A pair has nothing to tell, unless the group just shrank to one.
+            if (now != sentRoster && (now.size > 1 || sentRoster.size > 1)) ports.send(linked.toSet(), Msg.Riders(now))
+            sentRoster = now
+        }
     }
 
     private fun run(s: RideSession, e: Event) {
@@ -170,7 +412,7 @@ class RideController(
                     if (session == null) ports.disconnect()
                 }
             } else ports.disconnect()
-            is Effect.Send -> ports.send(f.msg)
+            is Effect.Send -> ports.send(asked.filter { it in linked }, f.msg)
             Effect.StartAudio -> ports.startAudio()
             Effect.StopAudio -> ports.stopAudio()
             is Effect.PlayTone -> {
@@ -191,10 +433,13 @@ class RideController(
             timers.values.forEach { it.cancel() }
             timers.clear()
             session = null
+            asked.clear()
+            joined.clear()
+            held.clear()
+            muted.clear()
+            allHeld = false
         }
-        val now = session
-        liveRideId = if (now != null && now.state == State.Live) now.rideId else null
-        _ui.update { it.copy(state = now?.state ?: State.Idle) }
+        publish()
     }
 
     private fun describe(e: Event): String = if (e is Event.Remote) "got ${e.msg}" else e.toString()

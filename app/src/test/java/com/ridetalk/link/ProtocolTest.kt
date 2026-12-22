@@ -1,5 +1,10 @@
 package com.ridetalk.link
 
+import com.ridetalk.pairing.PicColor
+import com.ridetalk.pairing.PicIcon
+import com.ridetalk.pairing.ProfilePic
+import com.ridetalk.service.Rider
+import com.ridetalk.service.RiderLink
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -22,12 +27,27 @@ class ProtocolTest {
         assertEquals(Msg.Bye(), roundTrip(Msg.Bye()))
 
         val pcm = ByteArray(640) { it.toByte() }
-        val audio = roundTrip(Msg.Audio(id, 42, pcm))
+        val audio = roundTrip(Msg.Audio(id, 42, -7, pcm))
         assertTrue(audio is Msg.Audio)
         audio as Msg.Audio
         assertEquals(id, audio.rideId)
         assertEquals(42, audio.seq)
+        assertEquals(-7, audio.speaker)
         assertArrayEquals(pcm, audio.pcm)
+    }
+
+    @Test
+    fun riders_roundTrip() {
+        val m = Msg.Riders(
+            listOf(
+                Rider("s-1", "سارہ", ProfilePic(PicIcon.Heart, PicColor.Pink), RiderLink.InRide),
+                Rider("o-2", "Omar", link = RiderLink.Searching),
+            ),
+        )
+        assertEquals(m, roundTrip(m))
+        assertEquals(Msg.Riders(emptyList()), roundTrip(Msg.Riders(emptyList())))
+        // Line breaks and tabs in a name don't break the list.
+        assertEquals("A B", (roundTrip(Msg.Riders(listOf(Rider("x", "A\tB")))) as Msg.Riders).riders[0].name)
     }
 
     @Test
@@ -37,7 +57,7 @@ class ProtocolTest {
     }
 
     @Test
-    fun audio_header_is13Bytes() {
-        assertEquals(653, Protocol.encode(Msg.Audio(1L, 0, ByteArray(640))).size)
+    fun audio_header_is17Bytes() {
+        assertEquals(657, Protocol.encode(Msg.Audio(1L, 0, 0, ByteArray(640))).size)
     }
 }
