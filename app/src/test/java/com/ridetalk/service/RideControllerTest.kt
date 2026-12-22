@@ -30,6 +30,7 @@ class RideControllerTest {
         override fun startAudio() { calls += "audio+" }
         override fun stopAudio() { calls += "audio-" }
         override fun playTone(t: Tone) { calls += "tone:$t" }
+        override var linkSlow = false
     }
 
     private var config: RideController.Config? = RideController.Config("Alex", listOf(Partner("sam", "Sam")))
@@ -117,6 +118,22 @@ class RideControllerTest {
         val played = mutableListOf<Int>()
         c.remoteAudio("sam", Msg.Audio(7, 3, Msg.speakerOf("sam"), ByteArray(640))) { played += it.seq }
         assertEquals(listOf(3), played)
+    }
+
+    @Test
+    fun slowLink_getsFewerLongerVoiceMessages() = runTest {
+        val p = FakePorts()
+        val c = controller(p)
+        c.linkUp("sam", true); c.remote("sam", Msg.Start(7, "Sam")); runCurrent()
+        c.remote("sam", Msg.Answered(7)); runCurrent()
+        p.sent.clear()
+        p.linkSlow = true
+        repeat(8) { c.capturedFrame(ByteArray(320)) }
+        p.linkSlow = false
+        c.capturedFrame(ByteArray(320))
+        val sent = p.sent.map { it as Msg.Audio }
+        assertEquals(listOf(1280, 1280, 320), sent.map { it.pcm.size })
+        assertEquals(listOf(0, 4, 8), sent.map { it.seq - sent[0].seq })
     }
 
     @Test

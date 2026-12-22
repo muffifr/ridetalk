@@ -165,6 +165,7 @@ class RideSession(
             is Msg.Audio -> emptyList() // played by the caller while Live
             is Msg.Riders, is Msg.Save -> emptyList() // about the group: RideController handles it
             is Msg.Bye -> emptyList() // about the link, not the ride: RideService handles it
+            is Msg.Heard -> emptyList() // about the link: NearbyLink handles it
         }
     }
 

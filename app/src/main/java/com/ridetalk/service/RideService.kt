@@ -124,7 +124,8 @@ class RideService : Service() {
             val a = audio ?: return
             PocService.log(
                 "Audio: ~${a.estimatedDelayMs} ms buffered here, late frames ${a.underruns}, " +
-                    "skipped ${a.dropped}, speaker underruns ${a.speakerUnderruns}",
+                    "skipped ${a.dropped}, speaker underruns ${a.speakerUnderruns}, " +
+                    "not sent because the link was behind ${link.voiceSkipped}",
             )
             PocService.log(volumes.musicReport())
             main.postDelayed(this, STATS_MS)
@@ -355,6 +356,7 @@ class RideService : Service() {
         override fun disconnect() = stopRoute()
 
         override fun send(to: Collection<String>, m: Msg) = link.send(to, m)
+        override val linkSlow get() = link.slow
 
         override fun startAudio() {
             audio?.stop()

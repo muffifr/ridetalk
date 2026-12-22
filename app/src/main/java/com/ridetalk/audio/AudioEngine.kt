@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * - **Adaptive jitter buffer** starting at 3 frames (30 ms), shrinking to 2 on a clean link and
  *   growing only when frames actually arrive late. Extra delay left by a burst is skipped during
  *   the next pause in speech (see [JitterBuffer]).
- * - **Raw PCM:** no codec delay.
+ * - **No codec delay:** raw PCM here; the link packs it as [Adpcm], which needs no look-ahead.
  *
  * Mic frames are [FRAME_BYTES] bytes (10 ms of 16 kHz mono PCM16) and go to [onFrame] on the capture
  * thread. Each rider has their own jitter buffer and volume balancing; the voices are added together last.

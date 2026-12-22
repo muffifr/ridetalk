@@ -37,6 +37,15 @@ class ProtocolTest {
     }
 
     @Test
+    fun packedAudio_isSmaller_andComesBackAsVoice() {
+        val b = Protocol.encodePacked(Msg.Audio(3, 42, -7, ByteArray(320)))
+        assertEquals(100, b.size)
+        val a = Protocol.decode(b) as Msg.Audio
+        assertEquals(3L, a.rideId)
+        assertEquals(listOf(42, -7, 320), listOf(a.seq, a.speaker, a.pcm.size))
+    }
+
+    @Test
     fun riders_roundTrip() {
         val m = Msg.Riders(
             listOf(
@@ -53,6 +62,7 @@ class ProtocolTest {
     @Test
     fun save_roundTrip() {
         assertEquals(Msg.Save("a-1", "b-2"), roundTrip(Msg.Save("a-1", "b-2")))
+        assertEquals(Msg.Heard(5, 123, -9), roundTrip(Msg.Heard(5, 123, -9)))
     }
 
     @Test

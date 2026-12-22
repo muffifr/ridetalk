@@ -83,6 +83,11 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     private val incoming = HashMap<String, Pair<Partner, Boolean>>()
     /** Riders linked right now, endpoint to device id. Replaced, never changed, so any thread can read it. */
     @Volatile private var links: Map<String, String> = emptyMap()
+    private val pacer = VoicePacer(android.os.SystemClock::elapsedRealtime)
+    /** Voice messages not sent because a link was too slow to carry them in time. */
+    val voiceSkipped: Int get() = pacer.skipped
+    /** A link can't keep up: send fewer, longer voice messages. */
+    val slow: Boolean get() = pacer.slow
     /** This phone asked to join someone, so it is a guest and takes no other links. */
     private var guest = false
     /** When this search started, to log how long linking took. */
@@ -217,9 +222,15 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             if (m !is Msg.Audio) onLog("Not linked: couldn't send $m")
             return
         }
-        val sent = client.sendPayload(eps, Payload.fromBytes(Protocol.encode(m)))
-        // No listener per voice frame: there are 100 a second and a lost one is not reported.
-        if (m !is Msg.Audio) sent.addOnFailureListener { onLog("Send failed for $m: ${it.message}") }
+        if (m is Msg.Audio) {
+            // No failure listener: there are 100 a second and a lost one is not reported.
+            val (packed, raw) = eps.filter { pacer.maySend(it, m) }.partition(pacer::confirms)
+            if (packed.isNotEmpty()) client.sendPayload(packed, Payload.fromBytes(Protocol.encodePacked(m)))
+            if (raw.isNotEmpty()) client.sendPayload(raw, Payload.fromBytes(Protocol.encode(m)))
+            return
+        }
+        client.sendPayload(eps, Payload.fromBytes(Protocol.encode(m)))
+            .addOnFailureListener { onLog("Send failed for $m: ${it.message}") }
     }
 
     /** Lets go of these riders' links; the others stay. */
@@ -446,6 +457,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
     private fun unlinked(ep: String, id: String) {
         links = links - ep
+        pacer.forget(ep)
         guest = false
         onLinkDown(id)
     }
@@ -454,10 +466,17 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             val bytes = payload.asBytes() ?: return
             val from = links[endpointId] ?: return
-            Protocol.decode(bytes)?.let { onMsg(from, it) }
+            val m = Protocol.decode(bytes) ?: return
+            if (m is Msg.Heard) return pacer.heard(endpointId, m)
+            if (m is Msg.Audio && pacer.received(endpointId, m)) main.postDelayed({ confirmVoice(endpointId) }, VoicePacer.CONFIRM_MS)
+            onMsg(from, m)
         }
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {}
+    }
+
+    private fun confirmVoice(ep: String) {
+        pacer.confirmation(ep)?.let { client.sendPayload(ep, Payload.fromBytes(Protocol.encode(it))) }
     }
 
     /** False when nothing is wrong after all. */
@@ -496,6 +515,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         pairing = null
         pairFound.clear()
         val were = links.values
+        links.keys.forEach(pacer::forget)
         links = emptyMap()
         client.stopAdvertising()
         client.stopDiscovery()
