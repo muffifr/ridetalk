@@ -330,6 +330,8 @@ class RideService : Service() {
     private inner class Ports : RidePorts {
         override fun showIncoming(partnerName: String) = PocService.log("Joining ride with $partnerName")
         override fun setActive() {
+            // A helmet test would keep playing the rider's own voice back over the ride.
+            PocService.endForRide()
             route.start()
             startRideVolumes()
         }

@@ -1,6 +1,7 @@
 package com.ridetalk.update
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
+private const val RECHECK_MS = 60 * 60 * 1000L
+private var lastAnswer: Pair<Long, String?>? = null     // when GitHub answered, and the newer version if any
+
 /**
  * On the home screen: a quiet check when RideTalk opens (if the rider left that on in Settings),
  * and a small card only when a newer version exists. The download itself lives in Settings.
@@ -31,7 +35,15 @@ fun UpdateBanner(onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
     val updater = remember { Updater(context.applicationContext) }
     LaunchedEffect(Unit) {
         val auto = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO, true)
-        if (auto && available == null) available = runCatching { updater.check()?.version }.getOrNull()
+        if (!auto || available != null) return@LaunchedEffect
+        // Home is rebuilt on every visit; ask GitHub at most once an hour (failed checks are retried).
+        val last = lastAnswer
+        if (last != null && SystemClock.elapsedRealtime() - last.first < RECHECK_MS) {
+            available = last.second
+        } else runCatching { updater.check()?.version }.onSuccess {
+            lastAnswer = SystemClock.elapsedRealtime() to it
+            available = it
+        }
     }
     val v = available ?: return
     Card(

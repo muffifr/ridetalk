@@ -18,7 +18,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,10 +54,12 @@ private fun <T> Grid(items: List<T>, cell: @Composable (T) -> Unit) {
     }
 }
 
+private val PicSaver = Saver<ProfilePic, String>(save = { it.encode() }, restore = { ProfilePic.decode(it) })
+
 /** Pick an icon and a colour for your profile picture, with a live preview. Saves only on Done. */
 @Composable
 fun PicPickerDialog(name: String, current: ProfilePic, onDone: (ProfilePic) -> Unit, onDismiss: () -> Unit) {
-    var pic by remember { mutableStateOf(current) }
+    var pic by rememberSaveable(stateSaver = PicSaver) { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Profile picture") },

@@ -16,13 +16,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
+/** Android crashes an app that copies about 1 MB or more at once; the newest lines are the useful ones. */
+private const val MAX_COPY = 200_000
+
 /** The helmet call test's log, with a Copy button so it can be pasted into a message. */
 @Composable
 fun LogScreen(lines: List<String>, onClear: () -> Unit, modifier: Modifier = Modifier) {
     val clipboard = LocalClipboardManager.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(lines.joinToString("\n"))) }) { Text("Copy") }
+            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(lines.joinToString("\n").takeLast(MAX_COPY))) }) { Text("Copy") }
             OutlinedButton(onClick = onClear) { Text("Clear") }
         }
         if (lines.isEmpty()) Text("Nothing yet. Run the helmet call test on the home screen.")

@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.ridetalk.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -38,12 +39,17 @@ class Updater(private val context: Context) {
             }
             out.toString("UTF-8")
         }
-        UpdateInfo.parse(body).takeIf { it.isNewerThan(installedVersionCode) }
+        val newer = UpdateInfo.parse(body).takeIf { it.isNewerThan(installedVersionCode) }
+        // up to date, so any downloaded APK (or half of one) is just taking up space
+        if (newer == null) updateDir().listFiles()?.forEach { it.delete() }
+        newer
     }
 
     /** Downloads the APK and checks it. [progress] gets 0..100, or -1 when the size is unknown. */
     suspend fun download(info: UpdateInfo, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val f = apkFile()
+        // own temp file: an earlier download still winding down can't write into this one
+        val part = File.createTempFile("RideTalk", ".part", updateDir())
         try {
             val c = open(info.apkUrl)
             val total = c.contentLengthLong
@@ -51,9 +57,10 @@ class Updater(private val context: Context) {
             var got = 0L
             var last = -2
             c.inputStream.use { input ->
-                f.outputStream().use { out ->
+                part.outputStream().use { out ->
                     val buf = ByteArray(65536)
                     while (true) {
+                        ensureActive()      // the rider left Settings: stop using their data
                         val n = input.read(buf)
                         if (n <= 0) break
                         out.write(buf, 0, n)
@@ -68,10 +75,10 @@ class Updater(private val context: Context) {
             if (!hex(md.digest()).equals(info.sha256, ignoreCase = true)) {
                 throw IOException("The download did not match its checksum. Nothing was installed; try again.")
             }
+            if (!part.renameTo(f)) throw IOException("Could not save the update.")
             f
-        } catch (e: Exception) {
-            f.delete()
-            throw e
+        } finally {
+            part.delete()       // nothing left to delete after a successful rename
         }
     }
 
@@ -96,7 +103,9 @@ class Updater(private val context: Context) {
         )
     }
 
-    private fun apkFile() = File(File(context.cacheDir, "update").apply { mkdirs() }, "RideTalk.apk")
+    private fun updateDir() = File(context.cacheDir, "update").apply { mkdirs() }
+
+    private fun apkFile() = File(updateDir(), "RideTalk.apk")
 
     private fun open(url: String): HttpURLConnection {
         if (!url.startsWith("https://")) throw IOException("The update link must start with https://")

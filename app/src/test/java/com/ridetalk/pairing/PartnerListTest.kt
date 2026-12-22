@@ -23,8 +23,8 @@ class PartnerListTest {
 
     @Test
     fun tabsAndLineBreaksInNames_dontBreakTheList() {
-        val odd = Partner("x", "A\tB\nC")
-        assertEquals(listOf(Partner("x", "A B C"), omar), PartnerList.decode(PartnerList.encode(listOf(odd, omar))))
+        val odd = Partner("x", "A\tB\nC\rD")
+        assertEquals(listOf(Partner("x", "A B C D"), omar), PartnerList.decode(PartnerList.encode(listOf(odd, omar))))
     }
 
     @Test
