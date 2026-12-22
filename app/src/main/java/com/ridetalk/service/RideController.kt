@@ -66,6 +66,8 @@ interface RidePorts {
     fun setHold()
     fun disconnect()
     fun send(to: Collection<String>, m: Msg)
+    /** A link can't keep up with the voice. */
+    val linkSlow: Boolean get() = false
     fun startAudio()
     fun stopAudio()
     fun playTone(t: Tone)
@@ -313,25 +315,25 @@ class RideController(
     }
 
     // Only the capture thread touches these.
-    private var waiting: ByteArray? = null
+    private val waiting = ArrayList<ByteArray>()
     private var waitingSeq = 0
 
-    /** A 10 ms mic frame, on the capture thread: sent at once while live, or in pairs in a bigger group. */
+    /** A 10 ms mic frame, on the capture thread: sent at once while live, or a few together in a bigger group or on a slow link. */
     fun capturedFrame(pcm: ByteArray) {
-        val w = wire?.takeIf { it.live && it.peers.isNotEmpty() } ?: return
+        val w = wire?.takeIf { it.live && it.peers.isNotEmpty() } ?: return waiting.clear()
         if (w.micMuted) {
-            waiting = null // else half a message from before the mute would go out after it
+            waiting.clear() // else half a message from before the mute would go out after it
             return
         }
         val n = seq.getAndIncrement()
-        val first = waiting?.takeIf { waitingSeq == n - 1 }
-        waiting = null
-        if (first == null && w.pairFrames) {
-            waiting = pcm
-            waitingSeq = n
-            return
-        }
-        ports.send(w.peers, Msg.Audio(w.rideId, if (first != null) n - 1 else n, me, if (first != null) first + pcm else pcm))
+        if (waiting.isEmpty()) waitingSeq = n
+        waiting += pcm
+        // Every message costs the radio extra, whatever its size: on a slow link 30 ms more delay beats gaps.
+        val together = if (ports.linkSlow) SLOW_FRAMES else if (w.pairFrames) 2 else 1
+        if (waiting.size < together) return
+        val voice = waiting.reduce(ByteArray::plus)
+        waiting.clear()
+        ports.send(w.peers, Msg.Audio(w.rideId, waitingSeq, me, voice))
     }
 
     private val me = Msg.speakerOf(myId)
@@ -494,6 +496,9 @@ class RideController(
     }
 
     companion object {
+        /** 10 ms frames per voice message while a link is slow. */
+        private const val SLOW_FRAMES = 4
+
         fun toneMillis(t: Tone): Long = Tones.pcm(t).size / 32L // 16 kHz × 2 bytes = 32 bytes per ms
     }
 }

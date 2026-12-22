@@ -1,5 +1,6 @@
 package com.ridetalk.link
 
+import com.ridetalk.audio.Adpcm
 import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.service.Rider
 import com.ridetalk.service.RiderLink
@@ -47,6 +48,7 @@ sealed class Msg {
 /**
  * Wire format: 1 type byte, 8-byte ride id (big-endian), then the payload.
  * Audio payload = 4-byte seq + 4-byte speaker + PCM bytes. Start payload = UTF-8 name.
+ * Packed audio payload = the same with the voice as [Adpcm]; only for phones that send Heard.
  * Heard payload = 4-byte seq + 4-byte speaker.
  * Riders payload = UTF-8 lines of id, name, picture code and link state, separated by tabs.
  * Save payload = UTF-8 ids of who saved and who was saved, separated by a tab.
@@ -64,6 +66,7 @@ object Protocol {
     private const val RIDERS: Byte = 10
     private const val SAVE: Byte = 11
     private const val HEARD: Byte = 12
+    private const val AUDIO_PACKED: Byte = 13
     private const val HEADER = 9
 
     fun encode(m: Msg): ByteArray = when (m) {
@@ -91,6 +94,12 @@ object Protocol {
         is Msg.Audio -> header(AUDIO, m.rideId, 8 + m.pcm.size).putInt(m.seq).putInt(m.speaker).put(m.pcm).array()
     }
 
+    /** Voice at a quarter of the size. */
+    fun encodePacked(m: Msg.Audio): ByteArray {
+        val voice = Adpcm.encode(m.pcm)
+        return header(AUDIO_PACKED, m.rideId, 8 + voice.size).putInt(m.seq).putInt(m.speaker).put(voice).array()
+    }
+
     fun decode(b: ByteArray): Msg? {
         if (b.size < HEADER) return null
         val buf = ByteBuffer.wrap(b)
@@ -104,11 +113,12 @@ object Protocol {
             HOLD -> Msg.Hold(id)
             UNHOLD -> Msg.Unhold(id)
             BYE -> Msg.Bye(id)
-            AUDIO -> {
+            AUDIO, AUDIO_PACKED -> {
                 if (b.size < HEADER + 8) return null
                 val seq = buf.getInt()
                 val speaker = buf.getInt()
-                Msg.Audio(id, seq, speaker, b.copyOfRange(HEADER + 8, b.size))
+                val voice = b.copyOfRange(HEADER + 8, b.size)
+                Msg.Audio(id, seq, speaker, if (type == AUDIO_PACKED) Adpcm.decode(voice) else voice)
             }
             HEARD -> if (b.size < HEADER + 8) null else Msg.Heard(id, buf.getInt(), buf.getInt())
             RIDERS -> Msg.Riders(String(b, HEADER, b.size - HEADER, Charsets.UTF_8).lines().mapNotNull(::rider), id)

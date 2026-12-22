@@ -86,6 +86,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     private val pacer = VoicePacer(android.os.SystemClock::elapsedRealtime)
     /** Voice messages not sent because a link was too slow to carry them in time. */
     val voiceSkipped: Int get() = pacer.skipped
+    /** A link can't keep up: send fewer, longer voice messages. */
+    val slow: Boolean get() = pacer.slow
     /** This phone asked to join someone, so it is a guest and takes no other links. */
     private var guest = false
     /** When this search started, to log how long linking took. */
@@ -222,8 +224,9 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         }
         if (m is Msg.Audio) {
             // No failure listener: there are 100 a second and a lost one is not reported.
-            val ready = eps.filter { pacer.maySend(it, m) }
-            if (ready.isNotEmpty()) client.sendPayload(ready, Payload.fromBytes(Protocol.encode(m)))
+            val (packed, raw) = eps.filter { pacer.maySend(it, m) }.partition(pacer::confirms)
+            if (packed.isNotEmpty()) client.sendPayload(packed, Payload.fromBytes(Protocol.encodePacked(m)))
+            if (raw.isNotEmpty()) client.sendPayload(raw, Payload.fromBytes(Protocol.encode(m)))
             return
         }
         client.sendPayload(eps, Payload.fromBytes(Protocol.encode(m)))

@@ -60,6 +60,9 @@ class VoicePacerTest {
         assertTrue("${r.maxDelayMs} ms late", r.maxDelayMs < 500)
         assertTrue("the link is still used fully: ${r.delivered}", r.delivered > 5_000)
         assertTrue(pacer.skipped > 0)
+        assertTrue(pacer.slow)
+        t += 60_000
+        assertEquals(false, pacer.slow)
     }
 
     @Test
@@ -82,6 +85,7 @@ class VoicePacerTest {
     fun goodLink_losesNothing() {
         val r = ride(60) { 5 }
         assertEquals(0, pacer.skipped)
+        assertEquals(false, pacer.slow)
         assertEquals(6_000, r.delivered)
     }
 

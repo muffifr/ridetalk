@@ -34,6 +34,16 @@ class VoicePacer(private val now: () -> Long) {
     var skipped = 0
         private set
 
+    private var lastSkipAt = Long.MIN_VALUE
+
+    /** A link was behind in the last [SLOW_FOR_MS]. */
+    @get:Synchronized
+    val slow: Boolean get() = skipped > 0 && now() - lastSkipAt < SLOW_FOR_MS
+
+    /** [ep] confirms voice, so it also understands packed voice: both came in the same version. */
+    @Synchronized
+    fun confirms(ep: String): Boolean = links[ep]?.confirms == true
+
     /** Whether [a] should go out to [ep] now. When true, it counts as sent. */
     @Synchronized
     fun maySend(ep: String, a: Msg.Audio): Boolean {
@@ -44,6 +54,7 @@ class VoicePacer(private val now: () -> Long) {
         // One message a second still goes out, so a confirmation that got lost can't silence the ride.
         if (behind && t - l.lastSentAt < PROBE_MS) {
             skipped++
+            lastSkipAt = t
             return false
         }
         l.waiting.addLast(Sent(a.seq, a.speaker, t))
@@ -108,6 +119,8 @@ class VoicePacer(private val now: () -> Long) {
         private const val MIN_WINDOW = 2
         /** Three voices in 20 ms messages for [MAX_LAG_MS], and some. */
         private const val MAX_WINDOW = 80
+        /** Long enough that a slow link doesn't switch back and forth all the time. */
+        private const val SLOW_FOR_MS = 30_000L
         private const val PROBE_MS = 1_000L
         /** Only reached with a phone that never confirms. */
         private const val MAX_WAITING = 1_000

@@ -356,6 +356,7 @@ class RideService : Service() {
         override fun disconnect() = stopRoute()
 
         override fun send(to: Collection<String>, m: Msg) = link.send(to, m)
+        override val linkSlow get() = link.slow
 
         override fun startAudio() {
             audio?.stop()
