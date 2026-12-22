@@ -5,12 +5,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,14 +28,13 @@ import com.ridetalk.service.Rider
 private fun List<Partner>.notIn(ride: RideUiState) = filter { p -> ride.riders.none { it.id == p.deviceId } }
 
 /**
- * During a ride: everyone in it, each with a mute button and, for those not in the partner list yet, a save button.
+ * During a ride: everyone in it, with a save button for those not in the partner list yet. Muting is in the network picture.
  * Then who can still be added: saved partners, or someone new.
  */
 @Composable
 fun RidersOnRide(
     ride: RideUiState,
     partners: List<Partner>,
-    onMute: (Rider, Boolean) -> Unit,
     onSave: (Rider) -> Unit,
     onAddRider: (Partner) -> Unit,
     onPairNew: () -> Unit,
@@ -60,7 +55,6 @@ fun RidersOnRide(
                         modifier = Modifier.padding(end = 8.dp).heightIn(min = 56.dp).semantics { contentDescription = "Save ${r.name} as a partner" },
                     ) { Text("Save") }
                 }
-                MuteButton(r, onMute)
             }
         }
     }
@@ -87,23 +81,6 @@ fun RidersOnRide(
             if (ride.linkUp) "The call goes on while you pair. They tap Pair on their phone too." else "When the ride is connected again.",
             RideIcons.Link, enabled = ride.linkUp, onClick = onPairNew,
         )
-    }
-}
-
-/** Big enough for a glove. Mutes the rider on this phone only. */
-@Composable
-private fun MuteButton(r: Rider, onMute: (Rider, Boolean) -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    FilledIconToggleButton(
-        checked = r.muted,
-        onCheckedChange = { onMute(r, it) },
-        colors = IconButtonDefaults.filledIconToggleButtonColors(
-            containerColor = cs.surfaceContainerHigh, contentColor = cs.onSurface,
-            checkedContainerColor = cs.error, checkedContentColor = cs.onError,
-        ),
-        modifier = Modifier.padding(end = 12.dp).size(56.dp),
-    ) {
-        Icon(if (r.muted) RideIcons.VolumeOff else RideIcons.VolumeUp, contentDescription = "Mute ${r.name}")
     }
 }
 

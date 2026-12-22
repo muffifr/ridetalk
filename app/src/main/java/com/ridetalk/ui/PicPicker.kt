@@ -56,19 +56,26 @@ private fun <T> Grid(items: List<T>, cell: @Composable (T) -> Unit) {
 
 private val PicSaver = Saver<ProfilePic, String>(save = { it.encode() }, restore = { ProfilePic.decode(it) })
 
-/** Pick an icon and a colour for your profile picture, with a live preview. Saves only on Done. */
+/** Pick an icon and a colour for your profile picture (or your helmet), with a live preview. Saves only on Done. */
 @Composable
-fun PicPickerDialog(name: String, current: ProfilePic, onDone: (ProfilePic) -> Unit, onDismiss: () -> Unit) {
+fun PicPickerDialog(
+    name: String,
+    current: ProfilePic,
+    onDone: (ProfilePic) -> Unit,
+    onDismiss: () -> Unit,
+    title: String = "Profile picture",
+    note: String = "Your partner's phone shows this picture next time the phones link.",
+) {
     var pic by rememberSaveable(stateSaver = PicSaver) { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Profile picture") },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Avatar(name, 88.dp, pic = pic) }
                 Text("Icon", style = MaterialTheme.typography.titleSmall)
                 Grid(PicIcon.entries) { icon ->
-                    Choice(name, pic.copy(icon = icon), pic.icon == icon, if (icon == PicIcon.Initial) "Your initial" else icon.name) {
+                    Choice(name, pic.copy(icon = icon), pic.icon == icon, if (icon == PicIcon.Initial) "First letter" else icon.name) {
                         pic = pic.copy(icon = icon)
                     }
                 }
@@ -77,7 +84,7 @@ fun PicPickerDialog(name: String, current: ProfilePic, onDone: (ProfilePic) -> U
                     Choice(name, pic.copy(color = color), pic.color == color, color.name) { pic = pic.copy(color = color) }
                 }
                 Text(
-                    "Your partner's phone shows this picture next time the phones link.",
+                    note,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

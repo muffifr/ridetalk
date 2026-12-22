@@ -36,6 +36,11 @@ class AppPrefs(private val context: Context) {
         get() = com.ridetalk.pairing.ProfilePic.decode(p.getString("my_pic", null)) ?: com.ridetalk.pairing.ProfilePic()
         set(v) = p.edit().putString("my_pic", v.encode()).apply()
 
+    /** The picture chosen for the helmet called [helmet], shown on this phone only; null when none was. */
+    fun helmetPic(helmet: String) = com.ridetalk.pairing.ProfilePic.decode(p.getString("helmet_pic_$helmet", null))
+
+    fun setHelmetPic(helmet: String, pic: com.ridetalk.pairing.ProfilePic) = p.edit().putString("helmet_pic_$helmet", pic.encode()).apply()
+
     /** The name the partner's phone shows for this one. Defaults to the phone's own name. */
     var myName: String
         get() = p.getString("my_name", null)?.takeIf { it.isNotBlank() } ?: deviceName()

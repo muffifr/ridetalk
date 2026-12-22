@@ -5,14 +5,15 @@ import com.ridetalk.service.RiderLink
 import com.ridetalk.session.State
 
 /** The status card while a ride is on; null between rides. */
-fun rideHeadline(state: State, partner: String, group: Boolean = false, hosting: Boolean = true, micMuted: Boolean = false): Headline? = when (state) {
+fun rideHeadline(state: State, partner: String, group: Boolean = false, hosting: Boolean = true, micMuted: Boolean = false, mutedBy: String? = null): Headline? = when (state) {
     State.Idle, State.Ended -> null
     State.Ringing, State.WaitingForPartner ->
         Headline("Connecting to $partner", "Both phones are joining the ride call.", StatusKind.Busy)
     State.Live -> Headline(
         "Talking with $partner",
         when {
-            micMuted -> "Your mic is off, so nobody hears you. You still hear them."
+            micMuted && mutedBy != null -> "$mutedBy muted you, so nobody hears you. Tap your picture to talk."
+            micMuted -> "Your mic is off, so nobody hears you. Tap your picture to talk."
             !group -> "Just talk. Tap Hang up to end the ride for both of you."
             hosting -> "Just talk. You host this ride: Hang up ends it for everyone."
             else -> "Just talk. Tap Hang up to leave; the others go on."
@@ -81,6 +82,6 @@ fun saveDetail(r: Rider, saved: Boolean, justSaved: Boolean): String? = when {
 fun riderDetail(r: Rider, riding: Boolean): String = when (r.link) {
     RiderLink.Searching -> "Looking for their phone"
     RiderLink.Linked -> if (riding) "Linked, not in the ride" else "Linked"
-    RiderLink.InRide -> if (r.muted) "Muted for you" else "In the ride"
+    RiderLink.InRide -> if (r.muted) "Muted" else "In the ride"
     RiderLink.OnHold -> "On a phone call"
 }

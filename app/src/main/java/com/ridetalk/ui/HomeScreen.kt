@@ -2,19 +2,16 @@ package com.ridetalk.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,9 +27,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ridetalk.pairing.Partner
+import com.ridetalk.pairing.PicColor
+import com.ridetalk.pairing.PicIcon
 import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.service.RideUiState
 import com.ridetalk.service.Rider
+import com.ridetalk.session.State
 import com.ridetalk.update.UpdateBanner
 
 /**
@@ -131,29 +132,6 @@ private fun Hint(text: String) = Text(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
 )
 
-/** Where the sound goes during a ride: a quiet line under Hang up. */
-@Composable
-private fun AudioLine(state: PhoneState) {
-    val helmet = state.helmet?.takeIf { it.callAudio }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 32.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            if (helmet != null) RideIcons.Headset else RideIcons.VolumeUp,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            if (helmet != null) "  Sound on ${helmet.name}" else "  Sound on the phone or its earphones",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
 @Composable
 fun HomeScreen(
     state: PhoneState,
@@ -165,6 +143,10 @@ fun HomeScreen(
     /** This rider, in the middle of the network picture. */
     myName: String,
     myPic: ProfilePic,
+    /** The picture chosen for the helmet that's connected now. */
+    helmetPic: ProfilePic? = null,
+    onMyPic: (ProfilePic) -> Unit = {},
+    onHelmetPic: (String, ProfilePic) -> Unit = { _, _ -> },
     /** Every saved partner. */
     partners: List<Partner> = emptyList(),
     onConnectTo: (Partner) -> Unit = {},
@@ -172,6 +154,7 @@ fun HomeScreen(
     onSaveRider: (Rider) -> Unit = {},
     onRemoveRider: (Rider) -> Unit = {},
     onMute: (Rider, Boolean) -> Unit = { _, _ -> },
+    onMuteAll: (Boolean) -> Unit = {},
     onMuteMic: (Boolean) -> Unit = {},
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
@@ -188,7 +171,7 @@ fun HomeScreen(
     val riding = rideActive(ride.state)
     val testCall = phase != CallPhase.Idle
     val who = partner ?: ride.partnerName
-    val headline = rideHeadline(ride.state, who ?: "your partner", group = ride.riders.size > 1, hosting = ride.hosting, micMuted = ride.micMuted)
+    val headline = rideHeadline(ride.state, who ?: "your partner", group = ride.riders.size > 1, hosting = ride.hosting, micMuted = ride.micMuted, mutedBy = ride.mutedBy)
         ?: homeHeadline(phase, state, partner, ride.linkUp, route, linkOn = linkOn)
     val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp, ride.micMuted)
 
@@ -197,35 +180,52 @@ fun HomeScreen(
     fun pick(p: Partner) = if (linkOn && ride.riders.isNotEmpty()) picked = p else onConnectTo(p)
     picked?.let { p -> AddOrSwitchDialog(p, ride, onAddRider, onConnectTo, onDismiss = { picked = null }) }
 
+    var pickingMine by rememberSaveable { mutableStateOf(false) }
+    if (pickingMine) PicPickerDialog(myName, myPic, { pickingMine = false; onMyPic(it) }, { pickingMine = false })
+    /** The helmet whose picture is being chosen. */
+    var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
+    pickingFor?.let { h ->
+        PicPickerDialog(
+            h, helmetPic ?: ProfilePic(PicIcon.Headset, PicColor.Slate), { pickingFor = null; onHelmetPic(h, it) }, { pickingFor = null },
+            title = "Helmet icon", note = "Only this phone shows it. Each helmet keeps its own.",
+        )
+    }
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(4.dp))
+        val busy = riding || testCall
+        val network = @Composable {
+            RiderNetwork(
+                myName, myPic,
+                networkNodes(ride, partners, linkOn, state.helmet, busy),
+                onPartner = ::pick,
+                onMute = onMute.takeIf { riding },
+                micMuted = ride.micMuted,
+                onMuteMic = onMuteMic.takeIf { riding },
+                // Between calls only: on the road a stray tap shouldn't open a picker.
+                onMyPic = { pickingMine = true }.takeIf { !busy },
+                helmetPic = helmetPic,
+                onHelmetPic = { pickingFor = state.helmet?.name }.takeIf { !busy },
+                onAdd = onPair.takeIf { !busy && state.missing.isEmpty() },
+            )
+        }
+        if (riding) {
+            CallPanel(
+                ride, who ?: "Your partner", pill,
+                detail = headline.detail.takeIf { ride.micMuted || ride.state != State.Live },
+                soundOn = state.helmet?.takeIf { it.callAudio }?.name ?: "Phone or earphones",
+                partners, network, onMuteAll, onSaveRider, onAddRider, onPair, onHangUpRide, onDisconnect,
+            )
+            return@Column
+        }
         RideHero(
-            network = {
-                val busy = riding || testCall
-                RiderNetwork(
-                    myName, myPic,
-                    networkNodes(ride, partners, linkOn, state.helmet, busy),
-                    onPartner = ::pick,
-                    onMute = onMute.takeIf { riding },
-                    onAdd = onPair.takeIf { !busy && state.missing.isEmpty() },
-                )
-            },
+            network = network,
             pill = pill,
             headline = headline,
-            live = riding || testCall,
+            live = testCall,
         ) {
-            // During a ride (or the helmet test call) the screen is just the status, the mic and Hang up.
+            // During the helmet test call the screen is just the status and Hang up.
             when {
-                riding -> {
-                    BigActionButton(
-                        if (ride.micMuted) "Unmute me" else "Mute me",
-                        if (ride.micMuted) RideIcons.MicOff else RideIcons.Mic,
-                        onClick = { onMuteMic(!ride.micMuted) },
-                    )
-                    BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUpRide, danger = true)
-                    AudioLine(state)
-                    QuietButton("End ride and disconnect", onDisconnect, Modifier.fillMaxWidth().heightIn(min = 52.dp))
-                }
                 testCall -> BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUp, danger = true)
                 partner == null -> {
                     val ready = state.missing.isEmpty()
@@ -245,11 +245,7 @@ fun HomeScreen(
                 }
             }
         }
-        if (riding) {
-            RidersOnRide(ride, partners, onMute, onSaveRider, onAddRider, onPair)
-            RideVolumeCard()
-        }
-        if (riding || testCall) return@Column
+        if (testCall) return@Column
 
         UpdateBanner(onOpenSettings)
         SetupList(state, permsDeniedBefore, onAskPermissions)

@@ -163,7 +163,7 @@ class RideSession(
             is Msg.Hold -> if (state == State.Live) listOf(Effect.StopAudio, Effect.PlayTone(Tone.OnHold)) else emptyList()
             is Msg.Unhold -> if (state == State.Live) listOf(Effect.StartAudio) else emptyList()
             is Msg.Audio -> emptyList() // played by the caller while Live
-            is Msg.Riders, is Msg.Save -> emptyList() // about the group: RideController handles it
+            is Msg.Riders, is Msg.Save, is Msg.Mute -> emptyList() // about the group: RideController handles it
             is Msg.Bye -> emptyList() // about the link, not the ride: RideService handles it
             is Msg.Heard -> emptyList() // about the link: NearbyLink handles it
         }

@@ -174,6 +174,7 @@ class RideService : Service() {
                 arm()
             }
             ACTION_MUTE -> intent.getStringExtra(EXTRA_ID)?.let { controller.setMuted(it, intent.getBooleanExtra(EXTRA_ON, true)) }
+            ACTION_MUTE_ALL -> controller.setAllMuted(intent.getBooleanExtra(EXTRA_ON, true))
             ACTION_MUTE_MIC -> controller.setMicMuted(intent.getBooleanExtra(EXTRA_ON, true))
             ACTION_START_RIDE -> {
                 PocService.log("Start ride tapped (link up: ${link.isUp})")
@@ -487,6 +488,7 @@ class RideService : Service() {
         const val ACTION_SAVE_RIDER = "com.ridetalk.ride.SAVE_RIDER"
         const val ACTION_REMOVE_RIDER = "com.ridetalk.ride.REMOVE_RIDER"
         const val ACTION_MUTE = "com.ridetalk.ride.MUTE"
+        const val ACTION_MUTE_ALL = "com.ridetalk.ride.MUTE_ALL"
         const val ACTION_MUTE_MIC = "com.ridetalk.ride.MUTE_MIC"
         /** Time for a ride's hang-up to reach the partner before the link changes. */
         private const val HANG_UP_MS = 500L
@@ -532,8 +534,11 @@ class RideService : Service() {
         /** Take [riderId] out of the group. They stay a saved partner. */
         fun removeRider(context: Context, riderId: String) = sendFor(context, ACTION_REMOVE_RIDER, riderId)
 
-        /** Stop or resume playing [riderId]'s voice on this phone, for this ride. */
+        /** Mute or unmute [riderId] for everyone, for this ride. */
         fun setMuted(context: Context, riderId: String, muted: Boolean) = sendFor(context, ACTION_MUTE, riderId, muted)
+
+        /** Mute or unmute everyone else at once. */
+        fun setAllMuted(context: Context, muted: Boolean) = sendFor(context, ACTION_MUTE_ALL, null, muted)
 
         /** Mute or unmute this rider's own mic, for this ride. */
         fun setMicMuted(context: Context, muted: Boolean) = sendFor(context, ACTION_MUTE_MIC, null, muted)

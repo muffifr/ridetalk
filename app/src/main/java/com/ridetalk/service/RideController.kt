@@ -23,7 +23,7 @@ import kotlin.random.Random
 
 enum class RiderLink { Searching, Linked, InRide, OnHold }
 
-/** Another rider in this phone's group. [muted]: this phone doesn't play their voice; everyone else still hears them. */
+/** Another rider in this phone's group. [muted]: their mic is off for the whole ride. */
 data class Rider(
     val id: String,
     val name: String,
@@ -32,7 +32,10 @@ data class Rider(
     val muted: Boolean = false,
     /** They saved this rider as a partner during this call or an earlier one, so saving them back is enough to connect. */
     val savedYou: Boolean = false,
-)
+) {
+    /** Whether another rider can mute or unmute them now. */
+    val canMute: Boolean get() = link == RiderLink.InRide || link == RiderLink.OnHold
+}
 
 /** What the app screen shows about rides. */
 data class RideUiState(
@@ -45,8 +48,10 @@ data class RideUiState(
     val riders: List<Rider> = emptyList(),
     /** The others link to this phone (or will); only the host adds or removes riders. */
     val hosting: Boolean = true,
-    /** This rider muted their own mic: nobody hears them. */
+    /** This rider's mic is off: nobody hears them. */
     val micMuted: Boolean = false,
+    /** Who muted this rider; null when they did it themselves. */
+    val mutedBy: String? = null,
 ) {
     /** In a pair either rider can: a guest who adds someone links again as the host. */
     val canAddRider: Boolean get() = riders.size < MAX_RIDERS - 1 && (hosting || riders.size == 1)
@@ -124,8 +129,8 @@ class RideController(
     /** Those who answered. */
     private val joined = mutableSetOf<String>()
     private val held = mutableSetOf<String>()
-    private val muted = mutableSetOf<String>()
-    private var micMuted = false
+    /** Whose mic is off, this phone's rider included, and who did that. The host's word goes. */
+    private val mutes = mutableMapOf<String, String>()
     /** The session was told the others are on hold. */
     private var allHeld = false
 
@@ -185,18 +190,51 @@ class RideController(
         session?.let { run(it, e) }
     }
 
-    /** Stop or resume playing one rider's voice on this phone, for this ride. */
-    fun setMuted(id: String, on: Boolean) = post {
-        if (session == null) return@post
-        if (on) muted += id else muted -= id
+    /** Mute or unmute rider [id] for everyone, for this ride. Any rider can undo any mute (the user's choice). */
+    fun setMuted(id: String, on: Boolean) = post { mute(id, on) }
+
+    /** Mute or unmute everyone else at once. */
+    fun setAllMuted(on: Boolean) = post { riders().forEach { mute(it.id, on) } }
+
+    /** Mute or unmute this rider's own mic, for this ride. */
+    fun setMicMuted(on: Boolean) = post { mute(myId, on) }
+
+    private fun mute(id: String, on: Boolean) {
+        val ride = session?.rideId ?: return
+        if (id != myId && riders().none { it.id == id && it.canMute }) return
+        applyMute(id, myId, on)
+        if (hosting) tellMute(id, joined) else ports.send(linked.toSet(), Msg.Mute(ride, id, myId, on))
         publish()
     }
 
-    /** Mute or unmute this rider's own mic, for this ride. */
-    fun setMicMuted(on: Boolean) = post {
-        if (session == null) return@post
-        micMuted = on
-        log(if (on) "Mic muted" else "Mic unmuted")
+    private fun applyMute(who: String, by: String, on: Boolean) {
+        if (on) mutes.putIfAbsent(who, by) else mutes -= who
+    }
+
+    /** As the host: how it is with [who]'s mic. */
+    private fun tellMute(who: String, to: Collection<String>) {
+        val ride = session?.rideId ?: return
+        ports.send(to.filter { it in linked }, Msg.Mute(ride, who, mutes[who] ?: who, who in mutes))
+    }
+
+    private fun remoteMute(from: String, m: Msg.Mute) {
+        val was = mutes[myId]
+        if (hosting) {
+            // Only in the sender's own name, or about the sender: back on the ride, they say who had muted them.
+            if ((m.by != from && m.who != from) || (m.who != myId && m.who !in joined)) return
+            applyMute(m.who, m.by, m.on)
+            // Also to the sender: two riders may have tapped at once, and everyone must end up with the same.
+            tellMute(m.who, joined)
+        } else if (m.on) mutes[m.who] = m.by else mutes -= m.who
+        if (mutes[myId] != was) log(if (was == null) "Mic muted by another rider" else "Mic unmuted by another rider")
+        publish()
+    }
+
+    /** The host brought this phone into its ride, maybe back into it: it tells us about the others, we tell it about us. */
+    private fun shareOwnMute() {
+        val ride = session?.rideId ?: return
+        mutes.keys.retainAll(setOf(myId))
+        mutes[myId]?.let { ports.send(linked.toSet(), Msg.Mute(ride, myId, it, true)) }
         publish()
     }
 
@@ -283,6 +321,11 @@ class RideController(
             }
             is Msg.Hold -> { held += from; sync() }
             is Msg.Unhold -> { held -= from; sync() }
+            is Msg.Mute -> remoteMute(from, m)
+            is Msg.Start -> {
+                run(s, Event.Remote(m))
+                if (!hosting) shareOwnMute()
+            }
             else -> run(s, Event.Remote(m))
         }
     }
@@ -360,6 +403,11 @@ class RideController(
         asked += ids
         ports.send(ids, Msg.Start(ride, config()?.myName.orEmpty()))
         ports.send(ids, Msg.Answered(ride))
+        for (id in ids) {
+            // They may have changed it while the link was down. If they're still muted, they say so.
+            if (mutes.remove(id) != null) tellMute(id, joined - id)
+        }
+        for (who in mutes.keys) tellMute(who, ids)
         publish()
     }
 
@@ -367,7 +415,7 @@ class RideController(
         asked -= id
         joined -= id
         held -= id
-        muted -= id
+        if (mutes.remove(id) != null && hosting) tellMute(id, joined)
     }
 
     /** Tells the session what the riders amount to, after any of them changed. */
@@ -401,14 +449,16 @@ class RideController(
                 p.deviceId in held -> RiderLink.OnHold
                 else -> RiderLink.InRide
             }
-            Rider(p.deviceId, p.name, p.pic, link, p.deviceId in muted)
+            Rider(p.deviceId, p.name, p.pic, link).withMute()
         }
-        return mine + roster.filter { r -> mine.none { it.id == r.id } }.map { it.copy(muted = it.id in muted, savedYou = it.id in savedBy) }
+        return mine + roster.filter { r -> mine.none { it.id == r.id } }.map { it.copy(savedYou = it.id in savedBy).withMute() }
     }
+
+    private fun Rider.withMute() = copy(muted = id in mutes)
 
     private fun uiState(): RideUiState {
         val r = riders()
-        return RideUiState(session?.state ?: State.Idle, linked.isNotEmpty(), groupName(r.map { it.name }), r, hosting, micMuted)
+        return RideUiState(session?.state ?: State.Idle, linked.isNotEmpty(), groupName(r.map { it.name }), r, hosting, myId in mutes, mutes[myId]?.let { by -> r.firstOrNull { it.id == by }?.name })
     }
 
     /** Brings the screen, the audio threads and (on the host) the guests' lists up to date. */
@@ -423,8 +473,8 @@ class RideController(
             hosting = hosting,
             // A guest's voice reaches everyone through the host, even while the host is on a phone call.
             peers = if (hosting) talking.map { it.id }.toSet() else if (talking.isEmpty()) emptySet() else linked.toSet(),
-            muted = muted.map(Msg::speakerOf).toSet(),
-            micMuted = micMuted,
+            muted = mutes.keys.map(Msg::speakerOf).toSet(),
+            micMuted = myId in mutes,
         )
         _ui.value = u
         if (hosting && linked.isNotEmpty()) {
@@ -476,8 +526,7 @@ class RideController(
             asked.clear()
             joined.clear()
             held.clear()
-            muted.clear()
-            micMuted = false
+            mutes.clear()
             allHeld = false
         }
         publish()

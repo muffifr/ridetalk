@@ -185,7 +185,7 @@ fun Avatar(name: String, size: Dp, ring: Color? = null, modifier: Modifier = Mod
         }
     }
     if (ring == null) Box(modifier) { inner() } else Box(
-        modifier.border(3.dp, ring, CircleShape).padding(6.dp),
+        modifier.border(2.dp, ring, CircleShape).padding(6.dp),
         contentAlignment = Alignment.Center,
     ) { inner() }
 }

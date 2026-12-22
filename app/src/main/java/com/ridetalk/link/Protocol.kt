@@ -30,6 +30,12 @@ sealed class Msg {
     data class Save(val from: String, val to: String, override val rideId: Long = 0) : Msg()
 
     /**
+     * Rider [who]'s mic is off ([on]) or on again, for everyone, because [by] said so (possibly [who] themselves).
+     * From a guest it's a request; what the host then sends all its guests is how it is.
+     */
+    data class Mute(override val rideId: Long, val who: String, val by: String, val on: Boolean) : Msg()
+
+    /**
      * 16 kHz mono PCM16 voice: one or more 10 ms frames, [seq] being the first one's number.
      * [speaker] says whose voice it is ([speakerOf]), since a host passes on its group's voices.
      */
@@ -51,6 +57,7 @@ sealed class Msg {
  * Packed audio payload = the same with the voice as [Adpcm]; only for phones that send Heard.
  * Heard payload = 4-byte seq + 4-byte speaker.
  * Riders payload = UTF-8 lines of id, name, picture code and link state, separated by tabs.
+ * Mute payload = UTF-8 ids of who is muted and who did it, then 1 (muted) or 0, separated by tabs.
  * Save payload = UTF-8 ids of who saved and who was saved, separated by a tab.
  */
 object Protocol {
@@ -67,6 +74,7 @@ object Protocol {
     private const val SAVE: Byte = 11
     private const val HEARD: Byte = 12
     private const val AUDIO_PACKED: Byte = 13
+    private const val MUTE: Byte = 14
     private const val HEADER = 9
 
     fun encode(m: Msg): ByteArray = when (m) {
@@ -89,6 +97,10 @@ object Protocol {
         is Msg.Save -> {
             val ids = "${m.from}\t${m.to}".toByteArray(Charsets.UTF_8)
             header(SAVE, m.rideId, ids.size).put(ids).array()
+        }
+        is Msg.Mute -> {
+            val f = "${m.who}\t${m.by}\t${if (m.on) 1 else 0}".toByteArray(Charsets.UTF_8)
+            header(MUTE, m.rideId, f.size).put(f).array()
         }
         is Msg.Heard -> header(HEARD, m.rideId, 8).putInt(m.seq).putInt(m.speaker).array()
         is Msg.Audio -> header(AUDIO, m.rideId, 8 + m.pcm.size).putInt(m.seq).putInt(m.speaker).put(m.pcm).array()
@@ -125,6 +137,10 @@ object Protocol {
             SAVE -> {
                 val f = String(b, HEADER, b.size - HEADER, Charsets.UTF_8).split('\t')
                 if (f.size == 2) Msg.Save(f[0], f[1], id) else null
+            }
+            MUTE -> {
+                val f = String(b, HEADER, b.size - HEADER, Charsets.UTF_8).split('\t')
+                if (f.size == 3) Msg.Mute(id, f[0], f[1], f[2] == "1") else null
             }
             else -> null
         }
