@@ -66,8 +66,8 @@ interface RidePorts {
     fun setHold()
     fun disconnect()
     fun send(to: Collection<String>, m: Msg)
-    /** A link can't keep up with the voice. */
-    val linkSlow: Boolean get() = false
+    /** How many 10 ms mic frames go into one voice message. */
+    val framesPerMessage: Int get() = 1
     fun startAudio()
     fun stopAudio()
     fun playTone(t: Tone)
@@ -316,7 +316,7 @@ class RideController(
     private val waiting = ArrayList<ByteArray>()
     private var waitingSeq = 0
 
-    /** A 10 ms mic frame, on the capture thread: sent two at a time while live, or four on a slow link. */
+    /** A 10 ms mic frame, on the capture thread: sent while live, alone or a few together ([RidePorts.framesPerMessage]). */
     fun capturedFrame(pcm: ByteArray) {
         val w = wire?.takeIf { it.live && it.peers.isNotEmpty() } ?: return waiting.clear()
         if (w.micMuted) {
@@ -326,8 +326,7 @@ class RideController(
         val n = seq.getAndIncrement()
         if (waiting.isEmpty()) waitingSeq = n
         waiting += pcm
-        // Every message costs the radio extra, whatever its size: a little more delay beats gaps.
-        if (waiting.size < if (ports.linkSlow) SLOW_FRAMES else FRAMES) return
+        if (waiting.size < ports.framesPerMessage) return
         val voice = waiting.reduce(ByteArray::plus)
         waiting.clear()
         ports.send(w.peers, Msg.Audio(w.rideId, waitingSeq, me, voice))
@@ -492,11 +491,6 @@ class RideController(
     }
 
     companion object {
-        /** 10 ms frames per voice message, */
-        private const val FRAMES = 2
-        /** and while a link is slow. */
-        private const val SLOW_FRAMES = 4
-
         fun toneMillis(t: Tone): Long = Tones.pcm(t).size / 32L // 16 kHz × 2 bytes = 32 bytes per ms
     }
 }
