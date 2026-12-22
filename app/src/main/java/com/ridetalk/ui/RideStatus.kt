@@ -68,29 +68,6 @@ fun heroPill(
     }
 }
 
-/** What the home screen's three glance tiles show. A null kind is neutral (nothing wrong, nothing on). */
-data class Glance(val label: String, val value: String, val kind: StatusKind?)
-
-data class GlanceStrip(val helmet: Glance, val partner: Glance, val phone: Glance)
-
-fun glanceStrip(s: PhoneState, partner: String?, linkOn: Boolean, linkUp: Boolean): GlanceStrip {
-    val helmet = when {
-        s.helmet == null -> Glance("Helmet", "Not connected", StatusKind.Busy)
-        !s.helmet.callAudio -> Glance("Helmet", "Music only", StatusKind.Attention)
-        else -> Glance("Helmet", s.helmet.name, StatusKind.Ready)
-    }
-    val link = when {
-        partner == null -> Glance("Partner", "Not paired", null)
-        !linkOn -> Glance(partner, "Off", null)
-        linkUp -> Glance(partner, "Linked", StatusKind.Ready)
-        else -> Glance(partner, "Searching", StatusKind.Busy)
-    }
-    val left = setupLeft(s).count { it != Setup.Helmet }
-    val phone = if (left == 0) Glance("Phone", "Ready", StatusKind.Ready)
-    else Glance("Phone", if (left == 1) "1 to fix" else "$left to fix", StatusKind.Attention)
-    return GlanceStrip(helmet, link, phone)
-}
-
 /** The line under a rider's name, for riders in the group. [riding]: a ride is on. */
 fun riderDetail(r: Rider, riding: Boolean): String = when (r.link) {
     RiderLink.Searching -> "Looking for their phone"

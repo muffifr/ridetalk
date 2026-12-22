@@ -1,21 +1,14 @@
 package com.ridetalk.ui
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
@@ -23,21 +16,18 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.ridetalk.R
 import com.ridetalk.pairing.Partner
 import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.service.RideUiState
@@ -46,7 +36,7 @@ import com.ridetalk.update.UpdateBanner
 
 /**
  * What's left to set up on this phone. Only problems are listed, each a full-width row you tap to fix;
- * when nothing is left the list is gone (the glance tiles already say "Ready").
+ * when nothing is left the list is gone (the status at the top already says so).
  */
 @Composable
 fun SetupList(s: PhoneState, permsDeniedBefore: Boolean, onAskPermissions: () -> Unit) {
@@ -88,50 +78,29 @@ fun SetupList(s: PhoneState, permsDeniedBefore: Boolean, onAskPermissions: () ->
     }
 }
 
-/** The partner's avatar, or the logo before there is a partner; during a call it sits in soft rings. */
-@Composable
-private fun HeroPicture(name: String?, pic: ProfilePic?, size: Dp, ring: Color?, halo: Color?) {
-    Box(contentAlignment = Alignment.Center) {
-        if (halo != null) {
-            Box(Modifier.size(size + 64.dp).clip(CircleShape).background(halo.copy(alpha = 0.08f)))
-            Box(Modifier.size(size + 32.dp).clip(CircleShape).background(halo.copy(alpha = 0.16f)))
-        }
-        if (name != null) Avatar(name, size, ring = ring, pic = pic)
-        else Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(size))
-    }
-}
-
 /**
- * The ride panel at the top of Home: who you ride with, one pill and one sentence on where things stand,
+ * The ride panel at the top of Home: the linked devices, one pill and one sentence on where things stand,
  * and the one action. Modelled on a phone app's call screen and Zello's single talk button.
  */
 @Composable
 private fun RideHero(
-    picture: String?,
-    picturePic: ProfilePic?,
+    network: @Composable () -> Unit,
     pill: Pill,
     headline: Headline,
     live: Boolean,
     actions: @Composable () -> Unit,
 ) {
-    val t = tone(pill.kind)
     Card(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = if (live) 32.dp else 24.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            HeroPicture(
-                picture,
-                picturePic,
-                size = if (live) 112.dp else 88.dp,
-                ring = if (picture != null) t.strong else null,
-                halo = if (live) t.strong else null,
-            )
+            network()
             StatusPill(pill.label, pill.kind)
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
@@ -162,38 +131,6 @@ private fun Hint(text: String) = Text(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
 )
 
-/**
- * Helmet, partner link and phone, side by side, like a headset app's device status.
- * On narrow screens (or with very large text) the three would squeeze their words, so they stack as rows.
- */
-@Composable
-private fun GlanceRow(g: GlanceStrip) {
-    val items = listOf(
-        RideIcons.Headset to g.helmet,
-        (if (g.partner.kind == null) RideIcons.LinkOff else RideIcons.Link) to g.partner,
-        RideIcons.Smartphone to g.phone,
-    )
-    val scale = LocalDensity.current.fontScale
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth / scale >= 340.dp) {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for ((icon, it) in items) GlanceTile(icon, it.label, it.value, it.kind, Modifier.weight(1f).fillMaxHeight())
-            }
-        } else {
-            Section(null) {
-                items.forEachIndexed { i, (icon, it) ->
-                    if (i > 0) RowDivider()
-                    val t = it.kind?.let { k -> tone(k) }
-                    SettingRow(
-                        it.label, it.value, icon,
-                        iconTint = t?.strong, iconContainer = t?.container,
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** Where the sound goes during a ride: a quiet line under Hang up. */
 @Composable
 private fun AudioLine(state: PhoneState) {
@@ -210,7 +147,7 @@ private fun AudioLine(state: PhoneState) {
             modifier = Modifier.size(18.dp),
         )
         Text(
-            if (helmet != null) "  Sound on ${helmet.name}" else "  Sound on the phone",
+            if (helmet != null) "  Sound on ${helmet.name}" else "  Sound on the phone or its earphones",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -225,7 +162,9 @@ fun HomeScreen(
     ride: RideUiState,
     linkOn: Boolean,
     partner: String?,
-    partnerPic: ProfilePic? = null,
+    /** This rider, in the middle of the network picture. */
+    myName: String,
+    myPic: ProfilePic,
     /** Every saved partner. */
     partners: List<Partner> = emptyList(),
     onConnectTo: (Partner) -> Unit = {},
@@ -251,11 +190,24 @@ fun HomeScreen(
         ?: homeHeadline(phase, state, partner, ride.linkUp, route, linkOn = linkOn)
     val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp)
 
+    // With a group already, a tap on another partner can mean add them or switch to them, so ask.
+    var picked by remember { mutableStateOf<Partner?>(null) }
+    fun pick(p: Partner) = if (linkOn && ride.riders.isNotEmpty()) picked = p else onConnectTo(p)
+    picked?.let { p -> AddOrSwitchDialog(p, ride, onAddRider, onConnectTo, onDismiss = { picked = null }) }
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(4.dp))
         RideHero(
-            picture = if (testCall && !riding) null else who,
-            picturePic = partnerPic,
+            network = {
+                val busy = riding || testCall
+                RiderNetwork(
+                    myName, myPic,
+                    networkNodes(ride, partners, linkOn, state.helmet, busy),
+                    onPartner = ::pick,
+                    onMute = onMute.takeIf { riding },
+                    onAdd = onPair.takeIf { !busy && state.missing.isEmpty() },
+                )
+            },
             pill = pill,
             headline = headline,
             live = riding || testCall,
@@ -265,9 +217,7 @@ fun HomeScreen(
                 riding -> {
                     BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUpRide, danger = true)
                     AudioLine(state)
-                    OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Text("End ride and disconnect")
-                    }
+                    QuietButton("End ride and disconnect", onDisconnect, Modifier.fillMaxWidth().heightIn(min = 52.dp))
                 }
                 testCall -> BigActionButton("Hang up", RideIcons.CallEnd, onClick = onHangUp, danger = true)
                 partner == null -> {
@@ -295,12 +245,11 @@ fun HomeScreen(
         if (riding || testCall) return@Column
 
         UpdateBanner(onOpenSettings)
-        GlanceRow(glanceStrip(state, partner, linkOn, ride.linkUp))
         SetupList(state, permsDeniedBefore, onAskPermissions)
         if (partners.isNotEmpty()) {
             PartnerList(
                 partners, ride, linkOn, canPair = state.missing.isEmpty(),
-                onConnectTo = onConnectTo, onAddRider = onAddRider, onRemoveRider = onRemoveRider, onPair = onPair,
+                onPick = ::pick, onRemoveRider = onRemoveRider, onPair = onPair,
             )
         }
         Section(null) {

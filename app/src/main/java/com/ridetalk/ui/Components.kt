@@ -1,5 +1,6 @@
 package com.ridetalk.ui
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,20 +36,22 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ridetalk.pairing.PicIcon
 import com.ridetalk.pairing.ProfilePic
@@ -226,35 +230,16 @@ fun BigActionButton(
     }
 }
 
-/** One status at a glance in the home screen's strip: icon, what it is, and how it is. */
-@Composable
-fun GlanceTile(icon: ImageVector, label: String, value: String, kind: StatusKind?, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    val t = kind?.let { tone(it) }
-    Surface(modifier, shape = MaterialTheme.shapes.large, color = cs.surfaceContainer) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box {
-                IconBadge(icon, t?.container ?: cs.surfaceContainerHigh, t?.strong ?: cs.onSurfaceVariant, size = 36.dp)
-            }
-            Column {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(value, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-/** A titled group: a small label above a rounded block, like Android's own Settings. */
+/** A titled group: a heading above a rounded block, like an inset grouped list on iPhone. */
 @Composable
 fun Section(title: String?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) {
             Text(
-                title.uppercase(),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
+                title,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+                modifier = Modifier.padding(start = 16.dp, top = 4.dp).semantics { heading() },
             )
         }
         Card(
@@ -262,18 +247,18 @@ fun Section(title: String?, modifier: Modifier = Modifier, content: @Composable 
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         ) {
-            Column(Modifier.padding(vertical = 6.dp)) { content() }
+            Column { content() }
         }
     }
 }
 
-/** A thin line between rows of a [Section], indented past the icons. */
+/** A hairline between rows of a [Section], from the text to the edge. */
 @Composable
 fun RowDivider(indent: Dp = 72.dp) =
-    HorizontalDivider(Modifier.padding(start = indent, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    HorizontalDivider(Modifier.padding(start = indent), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
 /** Padding for plain content inside a [Section], matching the rows. */
-val SectionPadding = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+val SectionPadding = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
 
 /**
  * One line in a [Section]: optional leading icon, title, explanation, and a trailing switch or arrow.
@@ -295,7 +280,7 @@ fun SettingRow(
     val cs = MaterialTheme.colorScheme
     val click = when {
         !enabled -> Modifier
-        checked != null && onClick != null -> Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = { onClick() })
+        checked != null && onClick != null -> Modifier.toggleable(checked, role = Role.Switch) { onClick() }
         onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
         else -> Modifier
     }
@@ -310,18 +295,40 @@ fun SettingRow(
         }
         Column(Modifier.weight(1f).padding(start = if (icon != null || leading != null) 16.dp else 0.dp, end = 8.dp)) {
             val alpha = if (enabled) 1f else 0.5f
-            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface.copy(alpha = alpha))
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface.copy(alpha = alpha))
             if (detail != null) {
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant.copy(alpha = alpha))
             }
         }
         when {
-            checked != null -> Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+            checked != null -> Toggle(checked, enabled)
             onClick != null && enabled -> Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = cs.onSurfaceVariant,
+                tint = cs.outline,
             )
         }
     }
+}
+
+/** An iPhone-style switch: green when on, with a plain white knob. The row around it takes the tap. */
+@Composable
+private fun Toggle(on: Boolean, enabled: Boolean) {
+    val knob by animateDpAsState(if (on) 22.dp else 2.dp, label = "knob")
+    val track = if (on) LocalStatusColors.current.readyStrong else MaterialTheme.colorScheme.outline
+    Box(Modifier.alpha(if (enabled) 1f else 0.5f).size(51.dp, 31.dp).clip(CircleShape).background(track)) {
+        Box(Modifier.offset { IntOffset(knob.roundToPx(), 2.dp.roundToPx()) }.size(27.dp).clip(CircleShape).background(Color.White))
+    }
+}
+
+/** The quieter button next to a main one: grey, no outline. */
+@Composable
+fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val cs = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = cs.surfaceContainerHigh, contentColor = cs.primary),
+        modifier = modifier.heightIn(min = 44.dp),
+    ) { Text(text) }
 }

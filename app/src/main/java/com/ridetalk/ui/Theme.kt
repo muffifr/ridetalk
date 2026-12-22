@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,13 +60,13 @@ private val LightScheme = lightColorScheme(
     secondary = Color(0xFF5B5F66), onSecondary = Color.White,
     secondaryContainer = Color(0xFFE6E8EC), onSecondaryContainer = Color(0xFF1B1D21),
     tertiary = Color(0xFF1E8E3E), onTertiary = Color.White,
-    background = Color(0xFFF4F5F7), onBackground = Color(0xFF15171A),
-    surface = Color(0xFFF4F5F7), onSurface = Color(0xFF15171A),
+    background = Color(0xFFF2F2F7), onBackground = Color(0xFF15171A),
+    surface = Color(0xFFF2F2F7), onSurface = Color(0xFF15171A),
     surfaceVariant = Color(0xFFE4E6EA), onSurfaceVariant = Color(0xFF5A5F67),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAFAFB),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFECEEF1),
+    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFE9E9EE),
     surfaceContainerHighest = Color(0xFFE4E6EA),
-    outline = Color(0xFF8A8F98), outlineVariant = Color(0xFFDADDE2),
+    outline = Color(0xFF8A8F98), outlineVariant = Color(0xFFD1D1D6),
     error = Color(0xFFC62828), onError = Color.White,
 )
 
@@ -75,27 +76,34 @@ private val DarkScheme = darkColorScheme(
     secondary = Color(0xFFB9BDC5), onSecondary = Color(0xFF1E2024),
     secondaryContainer = Color(0xFF2C2F34), onSecondaryContainer = Color(0xFFE2E4E8),
     tertiary = Color(0xFF4CC46F), onTertiary = Color(0xFF00210B),
-    background = Color(0xFF0E0F11), onBackground = Color(0xFFE9EAED),
-    surface = Color(0xFF0E0F11), onSurface = Color(0xFFE9EAED),
+    background = Color.Black, onBackground = Color(0xFFE9EAED),
+    surface = Color.Black, onSurface = Color(0xFFE9EAED),
     surfaceVariant = Color(0xFF2A2D32), onSurfaceVariant = Color(0xFFA9AEB7),
     surfaceContainerLowest = Color(0xFF0A0B0C), surfaceContainerLow = Color(0xFF15161A),
-    surfaceContainer = Color(0xFF1A1C20), surfaceContainerHigh = Color(0xFF23262B),
-    surfaceContainerHighest = Color(0xFF2C2F35),
-    outline = Color(0xFF6E737C), outlineVariant = Color(0xFF33363C),
+    surfaceContainer = Color(0xFF1C1C1E), surfaceContainerHigh = Color(0xFF2C2C2E),
+    surfaceContainerHighest = Color(0xFF3A3A3C),
+    outline = Color(0xFF6E737C), outlineVariant = Color(0xFF38383A),
     error = Color(0xFFFF6B5A), onError = Color(0xFF3A0700),
 )
 
 private val Base = Typography()
 
-/** Bolder, larger headings so the status reads at a glance (Android for Cars asks for big, high-contrast text). */
+private fun size(base: TextStyle, size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+    base.copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
+
+/** Apple's text styles at their default size (Large Title 34 down to Caption 12), in the phone's own font. */
 private val RideType = Base.copy(
-    displaySmall = Base.displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineMedium = Base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
-    headlineSmall = Base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-    titleLarge = Base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-    titleMedium = Base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-    titleSmall = Base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-    labelLarge = Base.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+    displaySmall = size(Base.displaySmall, 34, 41, FontWeight.Bold),
+    headlineMedium = size(Base.headlineMedium, 28, 34, FontWeight.Bold),
+    headlineSmall = size(Base.headlineSmall, 22, 28, FontWeight.Bold),
+    titleLarge = size(Base.titleLarge, 20, 25, FontWeight.SemiBold),
+    titleMedium = size(Base.titleMedium, 17, 22, FontWeight.SemiBold),
+    titleSmall = size(Base.titleSmall, 15, 20, FontWeight.SemiBold),
+    bodyLarge = size(Base.bodyLarge, 17, 22),
+    bodyMedium = size(Base.bodyMedium, 15, 20),
+    bodySmall = size(Base.bodySmall, 13, 18),
+    labelLarge = size(Base.labelLarge, 15, 20, FontWeight.SemiBold),
+    labelMedium = size(Base.labelMedium, 13, 18, FontWeight.Medium),
 )
 
 private val RideShapes = Shapes(

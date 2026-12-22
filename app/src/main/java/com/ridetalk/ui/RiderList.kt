@@ -68,8 +68,8 @@ private fun MuteButton(r: Rider, onMute: (Rider, Boolean) -> Unit) {
 }
 
 /**
- * Between rides: the group first, then every other saved partner. Tapping one of those connects to them, or,
- * when there is a group already, asks whether to add them or switch to them.
+ * Between rides: the group first, then every other saved partner. Tapping one of those ([onPick]) connects to them,
+ * or, when there is a group already, asks whether to add them or switch to them ([AddOrSwitchDialog]).
  */
 @Composable
 fun PartnerList(
@@ -77,12 +77,10 @@ fun PartnerList(
     ride: RideUiState,
     linkOn: Boolean,
     canPair: Boolean,
-    onConnectTo: (Partner) -> Unit,
-    onAddRider: (Partner) -> Unit,
+    onPick: (Partner) -> Unit,
     onRemoveRider: (Rider) -> Unit,
     onPair: () -> Unit,
 ) {
-    var picked by remember { mutableStateOf<Partner?>(null) }
     var removing by remember { mutableStateOf<Rider?>(null) }
     val group = if (linkOn) ride.riders else emptyList()
     val others = if (linkOn) partners.notIn(ride) else partners
@@ -104,39 +102,43 @@ fun PartnerList(
                 p.name,
                 if (group.isEmpty()) "Tap to connect" else "Tap to add or switch",
                 leading = { Avatar(p.name, 40.dp, pic = p.pic) },
-                onClick = { if (group.isEmpty()) onConnectTo(p) else picked = p },
+                onClick = { onPick(p) },
             )
             RowDivider()
         }
         SettingRow("Pair a new partner", "Add someone else. Your saved partners stay.", RideIcons.Link, enabled = canPair, onClick = onPair)
     }
 
-    picked?.let { p ->
-        AlertDialog(
-            onDismissRequest = { picked = null },
-            title = { Text("Ride with ${p.name}?") },
-            text = {
-                Text(
-                    when {
-                        ride.canAddRider -> "Add ${p.name} to ride with ${ride.partnerName} too, or switch and ride with ${p.name} only."
-                        !ride.hosting -> "Only ${group.firstOrNull()?.name}, who hosts the group, can add riders. You can leave the group and ride with ${p.name}."
-                        else -> "A ride holds up to $MAX_RIDERS riders. You can switch and ride with ${p.name} only."
-                    },
-                )
-            },
-            confirmButton = {
-                if (ride.canAddRider) TextButton(onClick = { picked = null; onAddRider(p) }) { Text("Add ${p.name}") }
-            },
-            dismissButton = { TextButton(onClick = { picked = null; onConnectTo(p) }) { Text("Switch") } },
-        )
-    }
     removing?.let { r ->
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${r.name} from the group?") },
             text = { Text("${r.name} stays a saved partner. You can add them again any time.") },
-            confirmButton = { TextButton(onClick = { removing = null; onRemoveRider(r) }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } },
+            confirmButton = { TextButton(onClick = { removing = null; onRemoveRider(r) }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** A tap on a partner while there is a group: ride with everyone, or only with [p]. */
+@Composable
+fun AddOrSwitchDialog(p: Partner, ride: RideUiState, onAdd: (Partner) -> Unit, onSwitch: (Partner) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ride with ${p.name}?") },
+        text = {
+            Text(
+                when {
+                    ride.canAddRider -> "Add ${p.name} to ride with ${ride.partnerName} too, or switch and ride with ${p.name} only."
+                    !ride.hosting -> "Only ${ride.riders.firstOrNull()?.name}, who hosts the group, can add riders. You can leave the group and ride with ${p.name}."
+                    else -> "A ride holds up to $MAX_RIDERS riders. You can switch and ride with ${p.name} only."
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onDismiss(); onSwitch(p) }) { Text("Switch") }
+            if (ride.canAddRider) TextButton(onClick = { onDismiss(); onAdd(p) }) { Text("Add ${p.name}") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

@@ -67,14 +67,19 @@ class ScreenShots {
         Home(ready, RideUiState(State.Idle, true, "Sara and Omar", riders(RiderLink.Linked, 2)), partner = "Sara and Omar")
     }
 
-    private fun shot(name: String, content: @Composable () -> Unit) =
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        // Like "Remove animations" on a phone: a capture waits for the screen to be still, which an endless one never is.
+        val resolver = ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver
+        android.provider.Settings.Global.putFloat(resolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         captureRoboImage("build/outputs/roborazzi/$name.png", RoborazziOptions()) { RideTalkTheme { content() } }
+    }
 
     @Composable
-    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true, partnerPic: com.ridetalk.pairing.ProfilePic? = null) =
+    private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true) =
         AppFrame("RideTalk", isHome = true, onBack = {}, onOpenSettings = {}) { inner ->
             HomeScreen(
-                state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner, partnerPic = partnerPic,
+                state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner,
+                myName = "Ali", myPic = com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Helmet, com.ridetalk.pairing.PicColor.Lime),
                 partners = if (partner == null) emptyList() else saved,
                 permsDeniedBefore = false,
                 onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
@@ -161,22 +166,34 @@ class ScreenShots {
     @Test
     @Config(qualifiers = "w320dp-h1600dp-xhdpi")
     fun home_halfSetUp_small() = shot("home_halfSetUp_small") {
-        Home(ready.copy(wifiOn = false, helmet = Helmet("Sena 50S", false)), RideUiState(State.Idle, false, null), partner = "Sara")
+        Home(ready.copy(wifiOn = false, helmet = Helmet("Sena 50S", false)), RideUiState(State.Idle, false, null, riders(RiderLink.Searching)), partner = "Sara")
     }
 
     @Test
-    fun home_lookingForPartner() = shot("home_lookingForPartner") { Home(ready, RideUiState(State.Idle, false, null)) }
+    @Config(qualifiers = "w320dp-h1600dp-xhdpi")
+    fun network_full_small() = shot("network_full_small") {
+        val riders = saved + List(3) { Partner("r$it", "Long rider name $it") }
+        androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer) {
+            com.ridetalk.ui.RiderNetwork(
+                "Ali", null, com.ridetalk.ui.networkNodes(linked, riders, true, Helmet("Cardo Packtalk", true), busy = false), {}, null, {},
+                Modifier.padding(horizontal = 36.dp),
+            )
+        }
+    }
+
+    @Test
+    fun add_or_switch() = shot("add_or_switch") {
+        com.ridetalk.ui.AddOrSwitchDialog(saved[1], linked, {}, {}, {})
+    }
+
+    @Test
+    fun home_lookingForPartner() = shot("home_lookingForPartner") { Home(ready, RideUiState(State.Idle, false, null, riders(RiderLink.Searching))) }
 
     @Test
     fun pic_picker() = shot("pic_picker") {
         com.ridetalk.ui.PicPickerDialog(
             "Ali", com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Motorcycle, com.ridetalk.pairing.PicColor.Blue), {}, {},
         )
-    }
-
-    @Test
-    fun home_ready_partnerPic() = shot("home_ready_partnerPic") {
-        Home(ready, partnerPic = com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Heart, com.ridetalk.pairing.PicColor.Pink))
     }
 
     @Test

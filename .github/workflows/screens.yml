@@ -17,6 +17,7 @@ concurrency:
 jobs:
   screens:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

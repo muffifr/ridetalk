@@ -11,7 +11,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,7 +76,7 @@ fun HelmetTests(
     val enabled = canTest && callIdle && !busy
 
     Section(null) { Column(SectionPadding.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!canTest) Text("Allow the permissions above to run the tests.", style = MaterialTheme.typography.bodyMedium)
+        if (!canTest) Text("Allow the permissions on the home screen to run the tests.", style = MaterialTheme.typography.bodyMedium)
         if (!callIdle) Text("Tests are paused while the helmet call is on.", style = MaterialTheme.typography.bodyMedium)
 
         // 1. Speaker
@@ -89,7 +88,7 @@ fun HelmetTests(
                 Text(if (s.helmet) "Did you hear three chimes in the helmet?" else "No helmet call link was found, so the chimes played on the phone. Did you hear them?")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { speaker = SpeakerState.Heard }) { Text("Yes") }
-                    OutlinedButton(onClick = { speaker = SpeakerState.NotHeard(s.helmet) }) { Text("No") }
+                    QuietButton("No", { speaker = SpeakerState.NotHeard(s.helmet) })
                 }
             }
             SpeakerState.Heard -> Text("Speaker works.", color = LocalStatusColors.current.tick)
@@ -101,7 +100,7 @@ fun HelmetTests(
             is SpeakerState.Failed -> Text(s.message, color = MaterialTheme.colorScheme.error)
         }
         if (speaker !is SpeakerState.Asking) {
-            OutlinedButton(enabled = enabled, onClick = {
+            QuietButton(if (speaker == SpeakerState.Idle) "Play chimes" else "Play again", enabled = enabled, onClick = {
                 speaker = SpeakerState.Playing
                 scope.launch {
                     speaker = try {
@@ -112,7 +111,7 @@ fun HelmetTests(
                         SpeakerState.Failed("Couldn't play the chimes: ${e.message ?: e.javaClass.simpleName}")
                     }
                 }
-            }) { Text(if (speaker == SpeakerState.Idle) "Play chimes" else "Play again") }
+            })
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -139,7 +138,7 @@ fun HelmetTests(
             }
             is MicState.Failed -> Text(m.message, color = MaterialTheme.colorScheme.error)
         }
-        OutlinedButton(enabled = enabled, onClick = {
+        QuietButton(if (mic == MicState.Idle) "Start mic check" else "Check again", enabled = enabled, onClick = {
             mic = MicState.Listening
             scope.launch {
                 mic = try {
@@ -150,7 +149,7 @@ fun HelmetTests(
                     MicState.Failed("Couldn't test the mic: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
-        }) { Text(if (mic == MicState.Idle) "Start mic check" else "Check again") }
+        })
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 

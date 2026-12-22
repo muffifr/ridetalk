@@ -169,7 +169,8 @@ class MainActivity : ComponentActivity() {
                     ride = ride,
                     // Linked, the ride knows everyone, also riders only the host has saved.
                     partner = ride.partnerName.takeIf { linkOn && ride.linkUp } ?: groupName(group.map { it.name }),
-                    partnerPic = group.firstOrNull()?.pic,
+                    myName = prefs.myName,
+                    myPic = prefs.myPic,
                     partners = partnerList,
                     onAddRider = { RideService.addRider(this, it) },
                     onRemoveRider = { RideService.removeRider(this, it.id) },

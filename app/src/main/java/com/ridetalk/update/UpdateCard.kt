@@ -3,14 +3,10 @@ package com.ridetalk.update
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,14 +15,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
+import com.ridetalk.ui.QuietButton
+import com.ridetalk.ui.RowDivider
 import com.ridetalk.ui.Section
 import com.ridetalk.ui.SectionPadding
+import com.ridetalk.ui.SettingRow
 
 private sealed interface UpdState {
     data object Idle : UpdState
@@ -106,7 +104,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                 UpdState.Checking -> Text("Checking…")
                 UpdState.UpToDate -> {
                     Text("RideTalk is up to date.")
-                    OutlinedButton(onClick = { check(false) }) { Text("Check again") }
+                    QuietButton("Check again", { check(false) })
                 }
                 is UpdState.Available -> {
                     Text("Version ${s.info.version} is available.", style = MaterialTheme.typography.bodyLarge)
@@ -128,21 +126,19 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                 }
                 is UpdState.Installing -> {
                     Text("Android is asking: tap Install. RideTalk closes and opens again as the new version.")
-                    OutlinedButton(onClick = { install(s.info) }) { Text("Open the installer again") }
+                    QuietButton("Open the installer again", { install(s.info) })
                 }
                 is UpdState.Failed -> {
                     Text(s.message, color = MaterialTheme.colorScheme.error)
-                    OutlinedButton(onClick = { check(false) }) { Text("Try again") }
+                    QuietButton("Try again", { check(false) })
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = auto, onCheckedChange = {
-                    auto = it
-                    prefs.edit().putBoolean(KEY_AUTO, it).apply()
-                })
-                Text("Check for updates when RideTalk opens", style = MaterialTheme.typography.bodyMedium)
-            }
+        }
+        RowDivider(indent = 16.dp)
+        SettingRow("Check when RideTalk opens", checked = auto) {
+            auto = !auto
+            prefs.edit().putBoolean(KEY_AUTO, auto).apply()
         }
     }
 }
