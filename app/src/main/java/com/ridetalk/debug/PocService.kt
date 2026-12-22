@@ -43,7 +43,7 @@ class PocService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        route = HelmetRoute(this, ::log)
+        route = HelmetRoute(this, ::log) { audioRoute.value = it }
         calls = RealCallWatcher(
             this,
             onRinging = { log("A phone call came in: test ended"); finish() },
@@ -69,7 +69,6 @@ class PocService : Service() {
         log("Test call: joining the helmet's call audio")
         running = this
         route.start()
-        audioRoute.value = route.current
         phase.value = CallPhase.Talking
         calls.start()
         startLoopback()
