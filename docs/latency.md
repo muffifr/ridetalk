@@ -27,20 +27,19 @@ These matter more than anything in the audio code:
 - **Prefer Wi-Fi.** Use `Strategy.P2P_STAR` (one host, several guests; the point-to-point strategy allows one link only) and don't set `ConnectionOptions.setLowPower(true)`. Keep Wi-Fi switched on (the preflight already demands it). Over Bluetooth the link also fights the helmets' SCO audio for the radio, which adds both delay and dropouts.
 - Hand received audio straight to `AudioEngine.playIncoming` on the callback thread; don't queue it through the ride session's single-threaded coroutine.
 - On the sending side, call `link.send` from the capture callback without batching frames.
-- **Never let voice queue up in Nearby.** `sendPayload` has an unlimited, strictly ordered queue. A link that carries only half the voice (Bluetooth sharing the radio with a helmet, or weak Wi-Fi) is 10 s behind after 20 s, and nothing on the receiving side can win that back. So the receiving phone confirms voice every 50 ms (`Msg.Heard`), and `VoicePacer` leaves out new voice while the oldest unconfirmed message is over 400 ms old or more messages are under way than the link delivers in time. The voice then has gaps but stays live. Both phones need a version with this; an older phone never confirms, so voice to it is not held back.
-- **Voice is packed to a quarter** (`audio/Adpcm.kt`, 4 bits a sample, no added delay) for every phone that confirms, and while a link is behind, four 10 ms frames go in one message (+30 ms), since each message has a cost of its own. That is what keeps the gaps rare on Bluetooth.
+- **Never let voice queue up in Nearby.** `sendPayload` has an unlimited, strictly ordered queue. A link that carries only half the voice (Bluetooth sharing the radio with a helmet, or weak Wi-Fi) is 10 s behind after 20 s, and nothing on the receiving side can win that back. So the receiving phone confirms voice every 50 ms (`Msg.Heard`), and `VoicePacer` leaves out new voice while the oldest unconfirmed message is over 1.5 s old or more messages are under way than the link delivers in time. **Slow answers alone must never cost voice:** 0.3.2 used 400 ms, and on real phones whose Wi-Fi link took about a second there and back it threw away 9 of 10 messages. The voice then has gaps but stays live. Both phones need a version with this; an older phone never confirms, so voice to it is not held back.
+- **Voice is packed to a quarter** (`audio/Adpcm.kt`, 4 bits a sample, no added delay) for every phone that confirms, and two 10 ms frames go in one message (+10 ms), four (+30 ms) while the round trip is over 500 ms, since each message has a cost of its own. That is what keeps the gaps rare on Bluetooth.
 
 ## Groups (3 or 4 riders)
 
 One phone hosts and every guest is linked to it alone. The host passes each guest's voice on to the other guests as it arrives, without mixing, so a guest-to-guest voice takes two hops and each phone can mute one person by itself. What that costs:
 
 - Guest to guest adds one more phone-to-phone hop (5-30 ms on Wi-Fi). Host to guest is the same as in a pair.
-- With more than two riders, voice goes out in 20 ms messages instead of 10 ms (+10 ms), which halves the number the host has to pass on.
 - Packed voice is about 64 kbit/s, plus what each message costs. With four riders the host receives 3 voices and sends 9: roughly 1 Mbit/s. That still wants Wi-Fi; over Bluetooth expect dropouts. This is why `MAX_RIDERS` is 4. Not measured on real phones yet.
 
 ## Measuring
 
-During a ride the Test log shows, every 10 s, the delay buffered on this phone, late frames, skipped frames, speaker underruns and voice messages **not sent because the link was behind** (a growing number means the link is too slow for the voice), and it logs **Link speed** whenever Nearby changes the radio: *fast (Wi-Fi)* is what we want; *medium (Bluetooth)* adds delay and fights the helmet for the radio.
+During a ride the Test log shows, every 10 s, the delay buffered on this phone, late frames, skipped frames, speaker underruns and voice messages **not sent because the link was behind** (a growing number means the link is too slow for the voice), the last **round trip** of voice and its confirmation, and it logs **Link speed** whenever Nearby changes the radio: *fast (Wi-Fi)* is what we want; *medium (Bluetooth)* adds delay and fights the helmet for the radio.
 
 `AudioEngine.estimatedDelayMs` gives this phone's receiving-side share (jitter buffer + speaker queue), and `AudioEngine.underruns` shows whether the link is choppy. The end-to-end check is Task 6 step 3: clap near one helmet and compare against a recording.
 

@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // tools/release.py sets these two; a release goes out when they change on main
-        versionCode = 16
-        versionName = "0.3.2"
+        versionCode = 17
+        versionName = "0.3.3"
         buildConfigField("String", "UPDATE_URL", "\"https://github.com/muffifr/ridetalk/releases/latest/download/version.json\"")
     }
 
