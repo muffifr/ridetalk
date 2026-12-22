@@ -1,6 +1,8 @@
 package com.ridetalk.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -15,9 +17,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.ridetalk.R
 
-/** The bar and page around every screen: a large title and Settings on Home, a centred title and Back elsewhere. */
+/** The bar and page around every screen: the logo, a large title and Settings on Home, a centred title and Back elsewhere. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppFrame(
@@ -31,6 +35,9 @@ fun AppFrame(
         topBar = {
             if (isHome) TopAppBar(
                 title = { Text(title, style = MaterialTheme.typography.displaySmall, maxLines = 1) },
+                navigationIcon = {
+                    Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.padding(start = 12.dp, end = 4.dp).size(36.dp))
+                },
                 actions = {
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
                 },
