@@ -30,6 +30,7 @@ import com.ridetalk.debug.PocService
 import com.ridetalk.pairing.Partner
 import com.ridetalk.pairing.PartnerStore
 import com.ridetalk.service.RideService
+import com.ridetalk.service.groupName
 import com.ridetalk.ui.PairScreen
 import com.ridetalk.ui.rideActive
 import com.ridetalk.ui.AppFrame
@@ -49,7 +50,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: AppPrefs
     private lateinit var partners: PartnerStore
-    private var partner by mutableStateOf<Partner?>(null)
+    /** Who this phone links with: one partner, or the group it hosts. */
+    private var group by mutableStateOf<List<Partner>>(emptyList())
     private var partnerList by mutableStateOf<List<Partner>>(emptyList())
     private var linkOn by mutableStateOf(true)
     private var phoneState by mutableStateOf<PhoneState?>(null)
@@ -79,7 +81,7 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         phoneState = PhoneState.read(this)
         // The service changes these too: a partner connects to us, or disconnects from both phones.
-        partner = partners.get()
+        group = partners.group()
         partnerList = partners.all()
         linkOn = prefs.linkOn
     }
@@ -139,13 +141,16 @@ class MainActivity : ComponentActivity() {
                     phase = phase,
                     route = route,
                     ride = ride,
-                    partner = partner?.name,
+                    // Linked, the ride knows everyone, also riders only the host has saved.
+                    partner = ride.partnerName.takeIf { linkOn && ride.linkUp } ?: groupName(group.map { it.name }),
                     myName = prefs.myName,
                     myPic = prefs.myPic,
                     partners = partnerList,
-                    currentId = partner?.deviceId,
+                    onAddRider = { RideService.addRider(this, it) },
+                    onRemoveRider = { RideService.removeRider(this, it.id) },
+                    onMute = { r, on -> RideService.setMuted(this, r.id, on) },
                     onConnectTo = { p ->
-                        partner = p
+                        group = listOf(p)
                         linkOn = true
                         RideService.connect(this, p)
                     },
@@ -158,7 +163,9 @@ class MainActivity : ComponentActivity() {
                     linkOn = linkOn,
                     onConnect = {
                         linkOn = true
-                        partner?.let { RideService.connect(this, it) }
+                        // The whole group again, not just the first of them.
+                        prefs.linkOn = true
+                        RideService.send(this, RideService.ACTION_ARM)
                     },
                     onDisconnect = {
                         prefs.linkOn = false

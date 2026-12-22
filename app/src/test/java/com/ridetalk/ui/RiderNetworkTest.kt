@@ -1,6 +1,10 @@
 package com.ridetalk.ui
 
 import com.ridetalk.pairing.Partner
+import com.ridetalk.service.RideUiState
+import com.ridetalk.service.Rider
+import com.ridetalk.service.RiderLink
+import com.ridetalk.session.State
 import kotlin.math.PI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -10,36 +14,42 @@ class RiderNetworkTest {
     private val saved = listOf(Partner("s", "Sara"), Partner("o", "Omar"))
     private val helmet = Helmet("Cardo", true)
 
-    private fun links(nodes: List<NetNode>) = nodes.associate { it.id to it.link }
+    private fun ride(state: State, vararg riders: Pair<String, RiderLink>) =
+        RideUiState(state, riders = riders.map { (id, link) -> Rider(id, id, link = link) })
+
+    private fun links(nodes: List<NetNode>) = nodes.map { it.id to it.link }
 
     @Test
-    fun onlyTheCurrentPartnerIsLinked() {
-        val nodes = networkNodes(saved, "o", linkOn = true, linkUp = true, helmet = helmet, busy = false)
-        assertEquals(mapOf("s" to NodeLink.Off, "o" to NodeLink.Linked, "helmet" to NodeLink.Linked), links(nodes))
-        // Saved order is kept, so nobody jumps around when the link changes.
-        assertEquals(listOf("s", "o", "helmet"), nodes.map { it.id })
+    fun betweenRides_showsTheGroupAndTheOtherPartners_inSavedOrder() {
+        val nodes = networkNodes(ride(State.Idle, "o" to RiderLink.Linked), saved, true, helmet, busy = false)
+        assertEquals(listOf("s" to NodeLink.Off, "o" to NodeLink.Linked, "helmet" to NodeLink.Linked), links(nodes))
+        assertEquals(NodeLink.Searching, networkNodes(ride(State.Idle, "o" to RiderLink.Searching), saved, true, null, false)[1].link)
     }
 
     @Test
-    fun lostLinkIsSearching_andDisconnectedIsOff() {
-        assertEquals(NodeLink.Searching, links(networkNodes(saved, "s", true, false, null, false))["s"])
-        assertEquals(NodeLink.Off, links(networkNodes(saved, "s", false, false, null, false))["s"])
+    fun disconnected_nobodyIsLinked() {
+        val nodes = networkNodes(ride(State.Idle, "s" to RiderLink.Searching), saved, linkOn = false, helmet = null, busy = false)
+        assertEquals(listOf("s" to NodeLink.Off, "o" to NodeLink.Off), links(nodes))
     }
 
     @Test
-    fun aCallShowsOnlyTheRidersInIt() {
-        assertEquals(listOf("s", "helmet"), networkNodes(saved, "s", true, true, helmet, busy = true).map { it.id })
+    fun aRide_showsOnlyItsRiders_andWhoIsReallyInIt() {
+        val nodes = networkNodes(
+            ride(State.Live, "x" to RiderLink.InRide, "s" to RiderLink.Linked, "h" to RiderLink.OnHold), saved, true, null, busy = true,
+        )
+        // x and h are only saved on the host's phone, so they come after Sara.
+        assertEquals(listOf("s" to NodeLink.Searching, "x" to NodeLink.Linked, "h" to NodeLink.Searching), links(nodes))
     }
 
     @Test
     fun musicOnlyHelmetIsNotLinked() {
-        assertEquals(NodeLink.Searching, networkNodes(emptyList(), null, true, false, Helmet("Sena", false), false).single().link)
+        assertEquals(NodeLink.Searching, networkNodes(RideUiState(), emptyList(), true, Helmet("Sena", false), false).single().link)
     }
 
     @Test
-    fun manyPartners_keepTheCurrentOne() {
+    fun manyPartners_keepTheGroup() {
         val many = List(12) { Partner("p$it", "Rider $it") }
-        val ids = networkNodes(many, "p11", true, true, null, false).map { it.id }
+        val ids = networkNodes(ride(State.Idle, "p11" to RiderLink.Linked), many, true, null, false).map { it.id }
         assertEquals(MAX_NETWORK_RIDERS, ids.size)
         assertTrue("p11" in ids)
     }

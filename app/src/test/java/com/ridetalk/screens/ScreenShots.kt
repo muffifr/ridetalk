@@ -12,6 +12,8 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.ridetalk.pairing.Partner
 import com.ridetalk.service.RideUiState
+import com.ridetalk.service.Rider
+import com.ridetalk.service.RiderLink
 import com.ridetalk.session.State
 import com.ridetalk.ui.AppFrame
 import com.ridetalk.ui.AppPrefs
@@ -40,12 +42,30 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenShots {
     private val ready = PhoneState(Helmet("Cardo Packtalk", true), true, true, true, true, true)
     private val firstRun = PhoneState(null, false, false, false, false, false)
-    private val linked = RideUiState(State.Idle, linkUp = true, partnerName = "Sara")
     private val saved = listOf(
         com.ridetalk.pairing.Partner("s", "Sara", com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Heart, com.ridetalk.pairing.PicColor.Pink)),
         com.ridetalk.pairing.Partner("o", "Omar", com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Motorcycle, com.ridetalk.pairing.PicColor.Blue)),
         com.ridetalk.pairing.Partner("l", "Lina"),
     )
+
+    private val linked = RideUiState(State.Idle, linkUp = true, partnerName = "Sara", riders = riders(RiderLink.Linked))
+
+    private fun riders(link: RiderLink, count: Int = 1) = saved.take(count).map { Rider(it.deviceId, it.name, it.pic, link) }
+
+    private val groupRide = RideUiState(
+        State.Live, true, "Sara, Omar and Lina",
+        riders(RiderLink.InRide, 3).mapIndexed { i, r -> if (i == 1) r.copy(muted = true) else if (i == 2) r.copy(link = RiderLink.OnHold) else r },
+    )
+
+    @Test fun home_group_live() = shot("home_group_live") { Home(ready, groupRide, partner = groupRide.partnerName) }
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun home_group_live_dark() = shot("home_group_live_dark") { Home(ready, groupRide, partner = groupRide.partnerName) }
+
+    @Test fun home_group_ready() = shot("home_group_ready") {
+        Home(ready, RideUiState(State.Idle, true, "Sara and Omar", riders(RiderLink.Linked, 2)), partner = "Sara and Omar")
+    }
 
     private fun shot(name: String, content: @Composable () -> Unit) =
         captureRoboImage("build/outputs/roborazzi/$name.png", RoborazziOptions()) { RideTalkTheme { content() } }
@@ -56,7 +76,7 @@ class ScreenShots {
             HomeScreen(
                 state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner,
                 myName = "Ali", myPic = com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Helmet, com.ridetalk.pairing.PicColor.Lime),
-                partners = if (partner == null) emptyList() else saved, currentId = if (partner == null) null else "s",
+                partners = if (partner == null) emptyList() else saved,
                 permsDeniedBefore = false,
                 onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
                 onHangUpRide = {}, onConnect = {}, onDisconnect = {}, onOpenSettings = {}, onOpenHelmetCheck = {},
@@ -70,15 +90,15 @@ class ScreenShots {
 
     @Test fun home_ready() = shot("home_ready") { Home(ready) }
 
-    @Test fun home_live() = shot("home_live") { Home(ready, RideUiState(State.Live, true, "Sara")) }
+    @Test fun home_live() = shot("home_live") { Home(ready, RideUiState(State.Live, true, "Sara", riders(RiderLink.InRide))) }
 
-    @Test fun home_reconnecting() = shot("home_reconnecting") { Home(ready, RideUiState(State.Reconnecting, false, "Sara")) }
+    @Test fun home_reconnecting() = shot("home_reconnecting") { Home(ready, RideUiState(State.Reconnecting, false, "Sara", riders(RiderLink.Searching))) }
 
     @Test fun home_testCall() = shot("home_testCall") { Home(ready, phase = CallPhase.Talking) }
 
     @Test
     @Config(qualifiers = "+night")
-    fun home_live_dark() = shot("home_live_dark") { Home(ready, RideUiState(State.Live, true, "Sara")) }
+    fun home_live_dark() = shot("home_live_dark") { Home(ready, RideUiState(State.Live, true, "Sara", riders(RiderLink.InRide))) }
 
     @Test
     @Config(qualifiers = "+night")
@@ -142,7 +162,7 @@ class ScreenShots {
     @Test
     @Config(qualifiers = "w320dp-h1600dp-xhdpi")
     fun home_halfSetUp_small() = shot("home_halfSetUp_small") {
-        Home(ready.copy(wifiOn = false, helmet = Helmet("Sena 50S", false)), RideUiState(State.Idle, false, null), partner = "Sara")
+        Home(ready.copy(wifiOn = false, helmet = Helmet("Sena 50S", false)), RideUiState(State.Idle, false, null, riders(RiderLink.Searching)), partner = "Sara")
     }
 
     @Test
@@ -151,14 +171,19 @@ class ScreenShots {
         val riders = saved + List(3) { Partner("r$it", "Long rider name $it") }
         androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer) {
             com.ridetalk.ui.RiderNetwork(
-                "Ali", null, com.ridetalk.ui.networkNodes(riders, "s", true, true, Helmet("Cardo Packtalk", true), busy = false), {}, {},
+                "Ali", null, com.ridetalk.ui.networkNodes(linked, riders, true, Helmet("Cardo Packtalk", true), busy = false), {}, null, {},
                 Modifier.padding(horizontal = 36.dp),
             )
         }
     }
 
     @Test
-    fun home_lookingForPartner() = shot("home_lookingForPartner") { Home(ready, RideUiState(State.Idle, false, null)) }
+    fun add_or_switch() = shot("add_or_switch") {
+        com.ridetalk.ui.AddOrSwitchDialog(saved[1], linked, {}, {}, {})
+    }
+
+    @Test
+    fun home_lookingForPartner() = shot("home_lookingForPartner") { Home(ready, RideUiState(State.Idle, false, null, riders(RiderLink.Searching))) }
 
     @Test
     fun pic_picker() = shot("pic_picker") {

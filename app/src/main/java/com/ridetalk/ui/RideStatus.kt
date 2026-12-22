@@ -1,13 +1,23 @@
 package com.ridetalk.ui
 
+import com.ridetalk.service.Rider
+import com.ridetalk.service.RiderLink
 import com.ridetalk.session.State
 
 /** The status card while a ride is on; null between rides. */
-fun rideHeadline(state: State, partner: String): Headline? = when (state) {
+fun rideHeadline(state: State, partner: String, group: Boolean = false, hosting: Boolean = true): Headline? = when (state) {
     State.Idle, State.Ended -> null
     State.Ringing, State.WaitingForPartner ->
         Headline("Connecting to $partner", "Both phones are joining the ride call.", StatusKind.Busy)
-    State.Live -> Headline("Talking with $partner", "Just talk. Tap Hang up to end the ride for both of you.", StatusKind.Ready)
+    State.Live -> Headline(
+        "Talking with $partner",
+        when {
+            !group -> "Just talk. Tap Hang up to end the ride for both of you."
+            hosting -> "Just talk. You host this ride: Hang up ends it for everyone."
+            else -> "Just talk. Tap Hang up to leave; the others go on."
+        },
+        StatusKind.Ready,
+    )
     State.Reconnecting -> Headline(
         "Reconnecting to $partner",
         "The phones lost each other. Stay close: it reconnects by itself for up to 2 minutes.",
@@ -58,9 +68,10 @@ fun heroPill(
     }
 }
 
-/** The line under a saved partner's name on Home. */
-fun partnerRowDetail(current: Boolean, linkUp: Boolean): String = when {
-    current && linkUp -> "Linked"
-    current -> "Looking for their phone"
-    else -> "Tap to connect"
+/** The line under a rider's name, for riders in the group. [riding]: a ride is on. */
+fun riderDetail(r: Rider, riding: Boolean): String = when (r.link) {
+    RiderLink.Searching -> "Looking for their phone"
+    RiderLink.Linked -> if (riding) "Linked, not in the ride" else "Linked"
+    RiderLink.InRide -> if (r.muted) "Muted for you" else "In the ride"
+    RiderLink.OnHold -> "On a phone call"
 }

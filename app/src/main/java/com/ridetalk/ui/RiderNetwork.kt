@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -52,6 +53,9 @@ import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import com.ridetalk.pairing.Partner
 import com.ridetalk.pairing.ProfilePic
+import com.ridetalk.service.RideUiState
+import com.ridetalk.service.Rider
+import com.ridetalk.service.RiderLink
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -61,34 +65,35 @@ import kotlin.math.sin
 /** How a device around this phone is joined to it: a solid line, a dashed line, or none. */
 enum class NodeLink { Linked, Searching, Off }
 
-/** One device in the network picture: a saved partner's phone, or the helmet when [partner] is null. */
-data class NetNode(val id: String, val name: String, val link: NodeLink, val detail: String, val partner: Partner? = null)
+/** One device in the network picture: a rider in the group, a saved partner who isn't, or (neither) the helmet. */
+data class NetNode(
+    val id: String,
+    val name: String,
+    val link: NodeLink,
+    val detail: String,
+    val rider: Rider? = null,
+    val partner: Partner? = null,
+)
 
 const val MAX_NETWORK_RIDERS = 6
 
 /**
- * The devices drawn around this phone: partners in their saved order, then the helmet.
- * During a call ([busy]) partners who aren't part of it are left out.
+ * The devices drawn around this phone: riders in their saved order, then the helmet.
+ * During a call ([busy]) only the group is drawn, and a solid line means the rider is in the ride.
  */
-fun networkNodes(
-    partners: List<Partner>,
-    currentId: String?,
-    linkOn: Boolean,
-    linkUp: Boolean,
-    helmet: Helmet?,
-    busy: Boolean,
-): List<NetNode> {
-    // With many partners the current one always stays in the picture; the list below it has everyone.
-    val shown = partners.sortedBy { it.deviceId != currentId }.take(MAX_NETWORK_RIDERS).toSet()
-    val riders = partners.filter { it in shown }.map { p ->
-        val current = linkOn && p.deviceId == currentId
-        val link = when {
-            current && linkUp -> NodeLink.Linked
-            current -> NodeLink.Searching
-            else -> NodeLink.Off
-        }
-        NetNode(p.deviceId, p.name, link, partnerRowDetail(current, linkUp), p)
-    }.filter { !busy || it.link != NodeLink.Off }
+fun networkNodes(ride: RideUiState, partners: List<Partner>, linkOn: Boolean, helmet: Helmet?, busy: Boolean): List<NetNode> {
+    val inRide = rideActive(ride.state)
+    val group = if (linkOn || inRide) ride.riders else emptyList()
+    val linked = group.map { r ->
+        val solid = r.link == RiderLink.InRide || (r.link == RiderLink.Linked && !inRide)
+        NetNode(r.id, r.name, if (solid) NodeLink.Linked else NodeLink.Searching, riderDetail(r, inRide), rider = r)
+    }
+    val others = if (busy) emptyList() else partners.filter { p -> group.none { it.id == p.deviceId } }
+        .take(MAX_NETWORK_RIDERS - linked.size)
+        .map { NetNode(it.deviceId, it.name, NodeLink.Off, "Not connected", partner = it) }
+    // Saved order, so nobody jumps around when a link changes. Riders only the host has saved come last.
+    val order = partners.withIndex().associate { (i, p) -> p.deviceId to i }
+    val riders = (linked + others).sortedBy { order[it.id] ?: partners.size }
     val headset = helmet?.let {
         if (it.callAudio) NetNode("helmet", it.name, NodeLink.Linked, "Helmet, linked")
         else NetNode("helmet", it.name, NodeLink.Searching, "Helmet, music only")
@@ -112,14 +117,16 @@ private fun linkedDistance(radius: Dp) = max(radius * 0.8f, ME_RING / 2 + NODE /
 
 /**
  * This phone in the middle with its devices around it, like Huawei's Super Device panel: linked ones move
- * in and are joined by a line. Tap a partner that isn't linked to connect; [onAdd] adds a new one.
+ * in and are joined by a line. [onPartner] connects a partner who isn't linked, [onMute] (during a ride)
+ * mutes a rider on this phone, and [onAdd] adds a new one.
  */
 @Composable
 fun RiderNetwork(
     me: String,
     myPic: ProfilePic?,
     nodes: List<NetNode>,
-    onRider: (Partner) -> Unit,
+    onPartner: (Partner) -> Unit,
+    onMute: ((Rider, Boolean) -> Unit)?,
     onAdd: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -128,7 +135,7 @@ fun RiderNetwork(
     val searchingColor = LocalStatusColors.current.busyStrong
     val labelHeight = 22.dp * LocalDensity.current.fontScale
     // Moves the dashes towards the phone being looked for. Compose stops it when animations are turned off.
-    val march = if (nodes.any { it.link == NodeLink.Searching && it.partner != null }) {
+    val march = if (nodes.any { it.rider?.link == RiderLink.Searching }) {
         rememberInfiniteTransition(label = "search")
             .animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "dashes")
     } else {
@@ -164,16 +171,33 @@ fun RiderNetwork(
             }
             nodes.forEachIndexed { i, n ->
                 key(n.id) {
-                    val tap = n.partner?.takeIf { n.link == NodeLink.Off }?.let { p -> { onRider(p) } }
-                    NetworkSpot(n.name, "${n.name}, ${n.detail}", angles[i], { reach[i].value }, labelHeight, tap) {
+                    val muted = n.rider?.muted == true
+                    val tap: (() -> Unit)? = when {
+                        n.partner != null -> ({ onPartner(n.partner) })
+                        n.rider != null && onMute != null -> ({ onMute(n.rider, !muted) })
+                        else -> null
+                    }
+                    val action = if (n.partner != null) "Connect" else if (muted) "Unmute" else "Mute"
+                    val badge = @Composable {
+                        Box(Modifier.size(24.dp).background(cs.error, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(RideIcons.VolumeOff, contentDescription = null, tint = cs.onError, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    NetworkSpot(
+                        n.name, "${n.name}, ${n.detail}", angles[i], { reach[i].value }, labelHeight, tap, action,
+                        dim = n.link == NodeLink.Off, badge = badge.takeIf { muted },
+                    ) {
                         val ring = when (n.link) {
                             NodeLink.Linked -> linkedColor
                             NodeLink.Searching -> searchingColor
                             NodeLink.Off -> cs.outlineVariant
                         }
                         Box(Modifier.size(NODE).border(3.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
-                            if (n.partner != null) {
-                                Avatar(n.name, 46.dp, pic = n.partner.pic, modifier = Modifier.alpha(if (n.link == NodeLink.Off) 0.55f else 1f))
+                            if (n.rider != null || n.partner != null) {
+                                Avatar(
+                                    n.name, 46.dp, pic = n.rider?.pic ?: n.partner?.pic,
+                                    modifier = Modifier.alpha(if (n.link == NodeLink.Off) 0.55f else 1f),
+                                )
                             } else {
                                 Icon(RideIcons.Headset, contentDescription = null, tint = cs.onSurface, modifier = Modifier.size(28.dp))
                             }
@@ -182,7 +206,7 @@ fun RiderNetwork(
                 }
             }
             if (onAdd != null) {
-                NetworkSpot("Add rider", "Add rider", angles.last(), { radius }, labelHeight, onAdd) {
+                NetworkSpot("Add rider", "Add rider", angles.last(), { radius }, labelHeight, onAdd, "Pair a new partner", dim = true) {
                     Box(Modifier.size(NODE).background(cs.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.Add, contentDescription = null, tint = cs.primary, modifier = Modifier.size(28.dp))
                     }
@@ -204,6 +228,9 @@ private fun NetworkSpot(
     distance: () -> Dp,
     labelHeight: Dp,
     onClick: (() -> Unit)?,
+    clickLabel: String,
+    dim: Boolean = false,
+    badge: (@Composable () -> Unit)? = null,
     picture: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -214,14 +241,15 @@ private fun NetworkSpot(
     }
     Box(
         Modifier.at(0.dp).clip(CircleShape).background(cs.surfaceContainer)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick) else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = description },
     ) { picture() }
+    if (badge != null) Box(Modifier.at(20.dp).padding(start = 40.dp)) { badge() }
     val gap = NODE / 2 + labelHeight / 2 + 2.dp
     Text(
         name,
         style = MaterialTheme.typography.labelMedium,
-        color = if (onClick == null) cs.onSurface else cs.onSurfaceVariant,
+        color = if (dim) cs.onSurfaceVariant else cs.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,

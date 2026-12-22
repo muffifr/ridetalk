@@ -19,6 +19,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.ridetalk.pairing.Partner
 import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.service.RideUiState
+import com.ridetalk.service.Rider
 import com.ridetalk.update.UpdateBanner
 
 /**
@@ -160,10 +165,12 @@ fun HomeScreen(
     /** This rider, in the middle of the network picture. */
     myName: String,
     myPic: ProfilePic,
-    /** Every saved partner; the current one is [currentId]. */
+    /** Every saved partner. */
     partners: List<Partner> = emptyList(),
-    currentId: String? = null,
     onConnectTo: (Partner) -> Unit = {},
+    onAddRider: (Partner) -> Unit = {},
+    onRemoveRider: (Rider) -> Unit = {},
+    onMute: (Rider, Boolean) -> Unit = { _, _ -> },
     permsDeniedBefore: Boolean,
     onAskPermissions: () -> Unit,
     onHangUp: () -> Unit,
@@ -179,9 +186,14 @@ fun HomeScreen(
     val riding = rideActive(ride.state)
     val testCall = phase != CallPhase.Idle
     val who = partner ?: ride.partnerName
-    val headline = rideHeadline(ride.state, who ?: "your partner")
+    val headline = rideHeadline(ride.state, who ?: "your partner", group = ride.riders.size > 1, hosting = ride.hosting)
         ?: homeHeadline(phase, state, partner, ride.linkUp, route, linkOn = linkOn)
     val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp)
+
+    // With a group already, a tap on another partner can mean add them or switch to them, so ask.
+    var picked by remember { mutableStateOf<Partner?>(null) }
+    fun pick(p: Partner) = if (linkOn && ride.riders.isNotEmpty()) picked = p else onConnectTo(p)
+    picked?.let { p -> AddOrSwitchDialog(p, ride, onAddRider, onConnectTo, onDismiss = { picked = null }) }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(4.dp))
@@ -190,8 +202,9 @@ fun HomeScreen(
                 val busy = riding || testCall
                 RiderNetwork(
                     myName, myPic,
-                    networkNodes(partners, currentId, linkOn, ride.linkUp, state.helmet, busy),
-                    onRider = onConnectTo,
+                    networkNodes(ride, partners, linkOn, state.helmet, busy),
+                    onPartner = ::pick,
+                    onMute = onMute.takeIf { riding },
                     onAdd = onPair.takeIf { !busy && state.missing.isEmpty() },
                 )
             },
@@ -225,13 +238,19 @@ fun HomeScreen(
                 }
             }
         }
-        if (riding) RideVolumeCard()
+        if (riding) {
+            RidersOnRide(ride, partners, onMute, onAddRider)
+            RideVolumeCard()
+        }
         if (riding || testCall) return@Column
 
         UpdateBanner(onOpenSettings)
         SetupList(state, permsDeniedBefore, onAskPermissions)
         if (partners.isNotEmpty()) {
-            PartnerList(partners, currentId, linkOn, ride.linkUp, canPair = state.missing.isEmpty(), onConnectTo, onPair)
+            PartnerList(
+                partners, ride, linkOn, canPair = state.missing.isEmpty(),
+                onPick = ::pick, onRemoveRider = onRemoveRider, onPair = onPair,
+            )
         }
         Section(null) {
             SettingRow(
@@ -244,35 +263,5 @@ fun HomeScreen(
             )
         }
         Spacer(Modifier.height(24.dp))
-    }
-}
-
-/**
- * Every saved partner. Tap one to connect to it: the phone says goodbye to the current partner first.
- * The current partner's row shows the link instead.
- */
-@Composable
-private fun PartnerList(
-    partners: List<Partner>,
-    currentId: String?,
-    linkOn: Boolean,
-    linkUp: Boolean,
-    canPair: Boolean,
-    onConnectTo: (Partner) -> Unit,
-    onPair: () -> Unit,
-) {
-    Section("Your partners") {
-        partners.forEachIndexed { i, p ->
-            if (i > 0) RowDivider()
-            val current = linkOn && p.deviceId == currentId
-            SettingRow(
-                p.name,
-                partnerRowDetail(current, linkUp),
-                leading = { Avatar(p.name, 40.dp, pic = p.pic) },
-                onClick = if (current) null else ({ onConnectTo(p) }),
-            )
-        }
-        RowDivider()
-        SettingRow("Pair a new partner", "Add someone else. Your saved partners stay.", RideIcons.Link, enabled = canPair, onClick = onPair)
     }
 }
