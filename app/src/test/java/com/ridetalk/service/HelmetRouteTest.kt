@@ -94,7 +94,9 @@ class HelmetRouteTest {
         phone.lockCommunicationDevice(true)
         route.start()
         pass(HelmetRoute.CHECK_MS * 20)
-        assertEquals(1 + HelmetRoute.MAX_RETRIES, routes.size)
+        // Every time it asked, then once more to say the sound isn't on the helmet.
+        assertEquals(1 + HelmetRoute.MAX_RETRIES + 1, routes.size)
+        assertEquals(null, routes.last())
     }
 
     @Test
