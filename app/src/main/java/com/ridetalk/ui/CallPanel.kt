@@ -64,6 +64,7 @@ fun CallPanel(
     onPairNew: () -> Unit,
     onHangUp: () -> Unit,
     onDisconnect: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     var volumeOpen by rememberSaveable { mutableStateOf(false) }
@@ -73,35 +74,47 @@ fun CallPanel(
         RidersOnRide(ride, partners, onSave, { ridersOpen = false; onAddRider(it) }, { ridersOpen = false; onPairNew() })
     }
 
-    Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(28.dp),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(who, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(8.dp).background(tone(pill.kind).strong, CircleShape))
-                Text(
-                    if (ride.state == State.Live) "${pill.label} · $soundOn" else pill.label,
-                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
-                )
+    // The three buttons stay put at the bottom: Hang up must never need scrolling, also sideways or with a full group.
+    Column(modifier.padding(bottom = 12.dp)) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(who, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(8.dp).background(tone(pill.kind).strong, CircleShape))
+                    Text(
+                        if (ride.state == State.Live) "${pill.label} · $soundOn" else pill.label,
+                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                }
+                if (detail != null) Text(detail, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
             }
-            if (detail != null) Text(detail, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        }
 
-        network()
+            network()
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Tap yourself or a rider to mute", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
-            if (ride.riders.size > 1) {
-                val reachable = ride.riders.filter { it.canMute }
-                val mute = reachable.isEmpty() || reachable.any { !it.muted }
-                QuietButton(if (mute) "Mute all" else "Unmute all", { onMuteAll(mute) }, Modifier.heightIn(min = 56.dp), enabled = reachable.isNotEmpty())
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Tap yourself or a rider to mute", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+                if (ride.riders.size > 1) {
+                    val reachable = ride.riders.filter { it.canMute }
+                    val mute = reachable.isEmpty() || reachable.any { !it.muted }
+                    QuietButton(if (mute) "Mute all" else "Unmute all", { onMuteAll(mute) }, Modifier.heightIn(min = 56.dp), enabled = reachable.isNotEmpty())
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val unsaved = ride.riders.filter { r -> partners.none { it.deviceId == r.id } }
+                if (unsaved.isNotEmpty()) TextButton({ ridersOpen = true }, Modifier.heightIn(min = 48.dp)) {
+                    Text("Save ${groupName(unsaved.map { it.name })} as ${if (unsaved.size > 1) "partners" else "a partner"}", textAlign = TextAlign.Center)
+                }
+                TextButton(onDisconnect, Modifier.heightIn(min = 48.dp)) {
+                    Text(if (ride.riders.size > 1 && !ride.hosting) "Leave and disconnect" else "End ride and disconnect", color = cs.onSurfaceVariant)
+                }
             }
         }
-
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
             val side = Modifier.weight(1f)
             CallButton("Volume", RideIcons.VolumeUp, side, onClick = { volumeOpen = true })
             CallButton(
@@ -109,14 +122,6 @@ fun CallPanel(
                 container = cs.error, content = cs.onError, onClick = onHangUp,
             )
             CallButton("Riders", Icons.Filled.Add, side, onClick = { ridersOpen = true })
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val unsaved = ride.riders.filter { r -> partners.none { it.deviceId == r.id } }
-            if (unsaved.isNotEmpty()) TextButton({ ridersOpen = true }, Modifier.heightIn(min = 48.dp)) {
-                Text("Save ${groupName(unsaved.map { it.name })} as ${if (unsaved.size > 1) "partners" else "a partner"}", textAlign = TextAlign.Center)
-            }
-            TextButton(onDisconnect, Modifier.heightIn(min = 48.dp)) { Text("End ride and disconnect", color = cs.onSurfaceVariant) }
         }
     }
 }

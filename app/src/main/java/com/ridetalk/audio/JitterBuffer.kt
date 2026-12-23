@@ -65,6 +65,10 @@ class JitterBuffer(
     private var calm = 0
     /** Extra frames found sitting in the buffer, still to be skipped during a pause. */
     private var excess = 0
+    /** Pops since the buffer last ran dry, up to [PAUSE_MS]; counts nothing before the first voice. */
+    private var silentPops = PAUSE_MS
+    /** Running dry the last time made the cushion bigger. */
+    private var grew = false
 
     val size: Int @Synchronized get() = frames.size
 
@@ -74,7 +78,9 @@ class JitterBuffer(
     @Synchronized
     fun push(seq: Int, pcm: ByteArray) {
         val last = lastSeq
-        if (last != null && seq <= last) return
+        // Far too old to be late: the other phone started counting again (its app restarted, its clock was set back).
+        if (last != null && last - seq > RESTART_FRAMES) restart()
+        else if (last != null && seq <= last) return
         frames[seq] = pcm
         if (frames.size > maxFrames) {
             while (frames.size > target) {
@@ -87,7 +93,10 @@ class JitterBuffer(
     @Synchronized
     fun pop(): ByteArray {
         if (!playing) {
-            if (frames.size < target) return silence()
+            if (frames.size < target) {
+                if (silentPops * frameMs < PAUSE_MS && ++silentPops * frameMs >= PAUSE_MS) paused()
+                return silence()
+            }
             playing = true
             resetWindow()
             val first = take(frames.firstKey())
@@ -157,10 +166,33 @@ class JitterBuffer(
         lowWater = Int.MAX_VALUE
     }
 
+    private fun restart() {
+        frames.clear()
+        lastSeq = null
+        playing = false
+        excess = 0
+    }
+
+    /**
+     * Nothing for this long is the rider's mic going off (or the link dropping), not a choppy link: that takes no
+     * bigger cushion, and what was left in the buffer must not be the first thing heard when they're back.
+     */
+    private fun paused() {
+        if (frames.isNotEmpty()) {
+            lastSeq = frames.lastKey()
+            frames.clear()
+        }
+        if (grew) target--
+        grew = false
+        underruns--
+    }
+
     private fun underrun() {
         underruns++
         excess = 0
-        if (target < maxTarget) target++
+        silentPops = 0
+        grew = target < maxTarget
+        if (grew) target++
         calm = 0
         resetWindow()
     }
@@ -179,5 +211,7 @@ class JitterBuffer(
 
     companion object {
         const val FRAME_MS = 20
+        private const val PAUSE_MS = 500
+        private const val RESTART_FRAMES = 1_000
     }
 }

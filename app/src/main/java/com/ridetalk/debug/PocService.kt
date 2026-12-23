@@ -38,6 +38,7 @@ class PocService : Service() {
     private lateinit var calls: RealCallWatcher
     @Volatile private var looping = false
     private var loopThread: Thread? = null
+    @Volatile private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -53,6 +54,7 @@ class PocService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         goForeground() // every startForegroundService call must be followed by this
         when (intent?.action) {
             ACTION_START -> start()
@@ -81,28 +83,30 @@ class PocService : Service() {
             val rate = 16_000
             val frameBytes = 640
             val minIn = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            @Suppress("MissingPermission")
-            val rec = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minIn, frameBytes * 4),
-            )
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder().setSampleRate(rate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
-                )
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-            val delay = ArrayDeque<ByteArray>()
-            val agc = AutoGain() // volume balancing: a quiet voice is brought up to a clear level
-            var frames = 0
+            var rec: AudioRecord? = null
+            var track: AudioTrack? = null
             try {
+                @Suppress("MissingPermission")
+                rec = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minIn, frameBytes * 4),
+                )
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder().setSampleRate(rate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
+                    )
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                val delay = ArrayDeque<ByteArray>()
+                val agc = AutoGain() // volume balancing: a quiet voice is brought up to a clear level
+                var frames = 0
                 rec.startRecording()
                 track.play()
                 log("Loopback on - speak, you should hear yourself 1 s later")
@@ -117,9 +121,11 @@ class PocService : Service() {
                 }
             } catch (e: Exception) {
                 log("Loopback error: $e")
+                // Not a test any more: silence would look like a broken helmet.
+                main.post { if (looping) finish() }
             } finally {
-                rec.release()
-                track.release()
+                rec?.release()
+                track?.release()
             }
         }.also { it.start() }
     }
@@ -132,7 +138,7 @@ class PocService : Service() {
         calls.stop()
         route.stop()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(lastStartId) // not when another start is already on its way: Android would crash the app
         phase.value = CallPhase.Idle
         audioRoute.value = null
         log("Test finished")

@@ -2,6 +2,7 @@ package com.ridetalk.checks
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -11,6 +12,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Build
 import com.ridetalk.audio.Tones
+import com.ridetalk.debug.PocService
 import com.ridetalk.service.HelmetRoute
 import com.ridetalk.session.Tone
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +31,7 @@ data class MicResult(val loudestDb: Double, val usedHelmet: Boolean) {
  * Speaker and mic checks outside a ride. Voice audio is sent over the helmet's call link
  * (Bluetooth SCO), the same path a ride uses, so a pass here means the helmet works for RideTalk.
  */
-class HelmetChecks(context: Context) {
+class HelmetChecks(private val context: Context) {
     private val am = context.getSystemService(AudioManager::class.java)
 
     /** Plays three short chimes. Returns true if they went to the helmet rather than the phone. */
@@ -74,6 +76,7 @@ class HelmetChecks(context: Context) {
             repeat(seconds * 1000 / 20) {
                 coroutineContext.ensureActive()
                 val n = rec.read(frame, 0, FRAME)
+                check(n >= 0) { "the microphone stopped (is another app using it?)" }
                 if (n > 0) {
                     out.write(frame, 0, n)
                     val db = Level.dbfs(frame, n)
@@ -119,59 +122,40 @@ class HelmetChecks(context: Context) {
         }
     }
 
-    /** Runs [block] on a background thread with voice audio routed to the helmet when one is there. */
+    /** Runs [block] on a background thread with the sound going where a ride's would: helmet, earphones or loudspeaker. */
     private suspend fun <T> withHelmet(block: suspend (helmet: Boolean) -> T): T = withContext(Dispatchers.IO) {
+        var to: String? = null
+        val route = HelmetRoute(context, PocService::log) { to = it }
         try {
             // Inside the try: leaving the screen while the link opens must still give the route back.
-            block(routeToHelmet())
+            route.start()
+            block(to == "BLUETOOTH" && helmetOpens())
         } finally {
-            releaseRoute()
+            route.stop()
         }
     }
 
-    private suspend fun routeToHelmet(): Boolean {
-        am.mode = AudioManager.MODE_IN_COMMUNICATION
+    /** The Bluetooth voice link takes a moment to open; sound sent before that is lost. */
+    private suspend fun helmetOpens(): Boolean {
+        repeat(30) {
+            if (helmetOpen()) {
+                delay(500)
+                return true
+            }
+            delay(100)
+        }
+        return false
+    }
+
+    private fun helmetOpen(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val dev = am.availableCommunicationDevices.firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-            } ?: return false
-            if (!am.setCommunicationDevice(dev)) return false
-            // The Bluetooth voice link takes a moment to open; sound sent before that is lost.
-            repeat(30) {
-                if (am.communicationDevice?.id == dev.id) {
-                    delay(500)
-                    return true
-                }
-                delay(100)
-            }
-            return am.communicationDevice?.id == dev.id
+            val type = am.communicationDevice?.type
+            return type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || type == AudioDeviceInfo.TYPE_BLE_HEADSET
         }
+        // Android keeps the last state around, so asking needs no receiver.
         @Suppress("DEPRECATION")
-        if (!am.isBluetoothScoAvailableOffCall || !hasScoOutput()) return false
-        @Suppress("DEPRECATION")
-        am.startBluetoothSco()
-        @Suppress("DEPRECATION")
-        am.isBluetoothScoOn = true
-        delay(2_000)
-        return true
-    }
-
-    private fun hasScoOutput() =
-        am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-
-    /** Not while a ride the partner started meanwhile is using the helmet. */
-    private fun releaseRoute() = HelmetRoute.releaseIfUnused {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                am.clearCommunicationDevice()
-            } else {
-                @Suppress("DEPRECATION")
-                am.isBluetoothScoOn = false
-                @Suppress("DEPRECATION")
-                am.stopBluetoothSco()
-            }
-        }
-        am.mode = AudioManager.MODE_NORMAL
+        val last = context.registerReceiver(null, IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED))
+        return last?.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1) == AudioManager.SCO_AUDIO_STATE_CONNECTED
     }
 
     private companion object {

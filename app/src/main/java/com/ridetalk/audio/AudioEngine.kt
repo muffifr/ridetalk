@@ -43,6 +43,7 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
             windowPops = 50, calmWindows = 10, frameMs = FRAME_MS,
         )
         val gain = AutoGain(frameMs = FRAME_MS.toDouble())
+        val declick = Declick()
     }
 
     private val voices = ConcurrentHashMap<Int, Voice>()
@@ -182,7 +183,7 @@ class AudioEngine(private val onFrame: (ByteArray) -> Unit) {
             var lastUnderruns = t.underrunCount
             t.play()
             while (running) {
-                var out = mixPcm(voices.values.map { it.gain.process(it.jitter.pop()) }, FRAME_BYTES)
+                var out = mixPcm(voices.values.map { it.gain.process(it.declick.process(it.jitter.pop())) }, FRAME_BYTES)
                 out = mixTone(out)
                 // Blocks until the speaker has room: this is what paces the loop.
                 if (t.write(out, 0, out.size) <= 0) break

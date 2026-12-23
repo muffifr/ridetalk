@@ -25,6 +25,7 @@ import com.ridetalk.ui.PairScreen
 import com.ridetalk.ui.PhoneState
 import com.ridetalk.ui.RideTalkTheme
 import com.ridetalk.ui.SettingsScreen
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -88,6 +89,28 @@ class ScreenShots {
         Home(ready, RideUiState(State.Idle, true, "Sara and Omar", riders(RiderLink.Linked, 2)), partner = "Sara and Omar")
     }
 
+    /** The sizes where Hang up used to be off the screen: a usual phone, and one held sideways. */
+    @Test
+    @Config(qualifiers = "w360dp-h700dp-xhdpi")
+    fun home_group_live_phone() = shot("home_group_live_phone") {
+        Home(ready, groupRide.copy(micMuted = true, mutedBy = "Sara"), partner = groupRide.partnerName)
+    }
+
+    @Test
+    @Config(qualifiers = "w740dp-h340dp-land-xhdpi")
+    fun home_group_live_sideways() = shot("home_group_live_sideways") { Home(ready, groupRide, partner = groupRide.partnerName) }
+
+    @Test fun home_partner_on_call() = shot("home_partner_on_call") { Home(ready, RideUiState(State.Live, true, "Sara", riders(RiderLink.OnHold))) }
+
+    @Test fun home_notice() = shot("home_notice") { Home(ready, linked.copy(notice = "Sara can't join now, maybe because of a phone call.")) }
+
+    @Before
+    fun noInternet() {
+        // Or the pictures would depend on what is released on GitHub just now.
+        ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("updates", android.content.Context.MODE_PRIVATE).edit().putBoolean("check_on_start", false).commit()
+    }
+
     private fun shot(name: String, content: @Composable () -> Unit) {
         // Like "Remove animations" on a phone: a capture waits for the screen to be still, which an endless one never is.
         val resolver = ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver
@@ -99,14 +122,14 @@ class ScreenShots {
     private fun Home(state: PhoneState, ride: RideUiState = linked, partner: String? = "Sara", phase: CallPhase = CallPhase.Idle, linkOn: Boolean = true, helmetPic: com.ridetalk.pairing.ProfilePic? = null) =
         AppFrame("RideTalk", isHome = true, onBack = {}, onOpenSettings = {}) { inner ->
             HomeScreen(
-                state = state, phase = phase, route = null, ride = ride, linkOn = linkOn, partner = partner,
+                state = state, phase = phase, route = if (com.ridetalk.ui.rideActive(ride.state)) "BLUETOOTH" else null, ride = ride, linkOn = linkOn, partner = partner,
                 myName = "Ali", myPic = com.ridetalk.pairing.ProfilePic(com.ridetalk.pairing.PicIcon.Helmet, com.ridetalk.pairing.PicColor.Lime),
                 helmetPic = helmetPic,
                 partners = if (partner == null) emptyList() else saved,
                 permsDeniedBefore = false,
                 onAskPermissions = {}, onHangUp = {}, onPair = {}, onStartRide = {},
                 onHangUpRide = {}, onConnect = {}, onDisconnect = {}, onOpenSettings = {}, onOpenHelmetCheck = {},
-                modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp),
             )
         }
 

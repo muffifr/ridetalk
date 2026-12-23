@@ -48,7 +48,8 @@ class Updater(private val context: Context) {
     /** Downloads the APK and checks it. [progress] gets 0..100, or -1 when the size is unknown. */
     suspend fun download(info: UpdateInfo, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val f = apkFile()
-        // own temp file: an earlier download still winding down can't write into this one
+        // Left over from a download that Android cut short; only one runs at a time (UpdateFlow).
+        updateDir().listFiles { x -> x.name.endsWith(".part") }?.forEach { it.delete() }
         val part = File.createTempFile("RideTalk", ".part", updateDir())
         try {
             val c = open(info.apkUrl)

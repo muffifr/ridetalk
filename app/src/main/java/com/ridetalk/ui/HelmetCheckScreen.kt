@@ -77,7 +77,7 @@ fun HelmetTests(
 
     Section(null) { Column(SectionPadding.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!canTest) Text("Allow the permissions on the home screen to run the tests.", style = MaterialTheme.typography.bodyMedium)
-        if (!callIdle) Text("Tests are paused while the helmet call is on.", style = MaterialTheme.typography.bodyMedium)
+        if (!callIdle) Text("Tests are paused while a ride or test call is on.", style = MaterialTheme.typography.bodyMedium)
 
         // 1. Speaker
         StepTitle(1, "Speaker", RideIcons.VolumeUp)
@@ -85,7 +85,7 @@ fun HelmetTests(
             SpeakerState.Idle -> Text("Plays three chimes in the helmet.", style = MaterialTheme.typography.bodyMedium)
             SpeakerState.Playing -> Text("Playing… listen in the helmet.")
             is SpeakerState.Asking -> {
-                Text(if (s.helmet) "Did you hear three chimes in the helmet?" else "No helmet call link was found, so the chimes played on the phone. Did you hear them?")
+                Text(if (s.helmet) "Did you hear three chimes in the helmet?" else "No helmet call link was found, so the chimes played on the phone or your earphones. Did you hear them?")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { speaker = SpeakerState.Heard }) { Text("Yes") }
                     QuietButton("No", { speaker = SpeakerState.NotHeard(s.helmet) })
@@ -132,7 +132,7 @@ fun HelmetTests(
                     color = if (r.verdict == MicVerdict.Good) LocalStatusColors.current.tick else MaterialTheme.colorScheme.error,
                 )
                 Text(
-                    if (r.usedHelmet) "Used the helmet mic." else "Used the phone's mic: no helmet call link was found.",
+                    if (r.usedHelmet) "Used the helmet mic." else "Used the mic of the phone or your earphones: no helmet call link was found.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

@@ -13,7 +13,8 @@ import kotlin.math.sqrt
  * Works on 16 kHz mono PCM16 little-endian frames (20 ms = 640 bytes).
  * - Gain rises slowly (about [riseDbPerSec]) so the voice doesn't jump, and falls fast so a
  *   sudden shout isn't blasted into the helmet.
- * - Frames quieter than [gateDb] (pauses, hiss) don't change the gain, so noise isn't pumped up.
+ * - Frames quieter than [gateDb] (pauses, hiss) don't change the gain, so noise isn't pumped up. Nor do frames
+ *   more than [pauseDb] below the voice heard lately raise it: that is wind or engine between two sentences.
  * - A per-frame peak limiter keeps the boosted signal below [PEAK_LIMIT]: it never clips.
  * - Gain changes are spread across the frame to avoid clicks.
  *
@@ -27,7 +28,10 @@ class AutoGain(
     private val riseDbPerSec: Double = 6.0,
     private val fallDbPerSec: Double = 60.0,
     private val frameMs: Double = 20.0,
+    private val pauseDb: Double = 15.0,
 ) {
+    /** How loud the voice was lately: follows it up at once, and slowly down. */
+    private var voiceDb = -120.0
     private var gainDb = 0.0
     private var lastGain = 1.0
 
@@ -50,7 +54,9 @@ class AutoGain(
         val levelDb = if (rms < 1.0) -120.0 else 20 * log10(rms / FULL_SCALE)
 
         if (levelDb > gateDb) {
-            val wanted = (targetDb - levelDb).coerceIn(minGainDb, maxGainDb)
+            voiceDb = maxOf(levelDb, voiceDb - VOICE_FALL_DB_PER_SEC * frameMs / 1000.0)
+            var wanted = (targetDb - levelDb).coerceIn(minGainDb, maxGainDb)
+            if (levelDb < voiceDb - pauseDb) wanted = minOf(wanted, gainDb)
             val step = if (wanted > gainDb) riseDbPerSec else fallDbPerSec
             val maxStep = step * frameMs / 1000.0
             gainDb += (wanted - gainDb).coerceIn(-maxStep, maxStep)
@@ -75,6 +81,7 @@ class AutoGain(
     companion object {
         /** About -1 dBFS: headroom below full scale. */
         const val PEAK_LIMIT = 29_000
+        private const val VOICE_FALL_DB_PER_SEC = 1.0
         private const val FULL_SCALE = 32_768.0
     }
 }

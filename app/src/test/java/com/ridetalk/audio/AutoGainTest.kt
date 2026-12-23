@@ -97,4 +97,14 @@ class AutoGainTest {
     fun outputLength_matchesInput() {
         assertEquals(640, AutoGain().process(sine(1000)).size)
     }
+
+    @Test
+    fun `wind between two sentences is not turned up`() {
+        val g = AutoGain(frameMs = 10.0)
+        fun noise(peak: Int) = ByteArray(320).also { for (i in 0 until 160) { val v = if (i % 2 == 0) peak else -peak; it[2 * i] = v.toByte(); it[2 * i + 1] = (v shr 8).toByte() } }
+        repeat(300) { g.process(noise(3_000)) } // speech, about -21 dBFS
+        val before = g.currentGainDb
+        repeat(500) { g.process(noise(150)) } // about -47 dBFS for 5 s
+        assertTrue("${g.currentGainDb}", g.currentGainDb <= before + 0.1)
+    }
 }

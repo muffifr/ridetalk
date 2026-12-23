@@ -451,4 +451,18 @@ class GroupRideTest {
         assertEquals(State.Live, phones.getValue("h").state)
         assertEquals(setOf("b", "c"), talkRound()["h"])
     }
+
+    @Test
+    fun guestAppRestartsMidRide_theRideGoesOn() = runTest {
+        group(listOf("a"))
+        start("h")
+        cut("h", "a")
+        assertEquals(State.Reconnecting, phones.getValue("h").state)
+        phones["a"] = Phone("a", this, listOf("h")) // a new process: it knows nothing of the ride
+        link("h", "a")
+        for (p in phones.values) assertEquals(p.id, State.Live, p.state)
+        assertEveryoneHearsEveryone(talkRound())
+        phones.values.forEach { it.c.hangUp() }
+        runCurrent()
+    }
 }

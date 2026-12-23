@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -23,7 +24,6 @@ import com.ridetalk.link.NearbyLink
 import com.ridetalk.pairing.Partner
 import com.ridetalk.pairing.PartnerStore
 import com.ridetalk.pairing.ProfilePic
-import com.ridetalk.session.Event
 import com.ridetalk.session.State
 import com.ridetalk.session.Tone
 import com.ridetalk.ui.AppPrefs
@@ -69,6 +69,16 @@ class RideService : Service() {
     @Volatile private var audio: AudioEngine? = null
     /** Saying goodbye to the partner: the link is let go of a moment later, then [arm] runs again. */
     private var leaving = false
+    /**
+     * Riders out of reach when this one tapped Disconnect, so they never heard it: their phones still look for
+     * this one, and get their goodbye when they find it instead of a link.
+     */
+    private val owedBye = mutableSetOf<String>()
+    private var lastStartId = 0
+    /** Android restarted the service in the background and won't let it use the mic until the app is opened. */
+    @Volatile private var micBlocked = false
+    /** Keeps the ride's timers running while nobody talks (the partner on a phone call, or out of reach). */
+    private lateinit var awake: PowerManager.WakeLock
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,8 +87,10 @@ class RideService : Service() {
         store = PartnerStore(this)
         prefs = AppPrefs(this)
         link = NearbyLink(this, store.myDeviceId())
-        route = HelmetRoute(this, PocService::log)
+        route = HelmetRoute(this, PocService::log, ::routeChanged)
         volumes = RideVolumes(this, PocService::log)
+        awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ridetalk:ride")
+        awake.setReferenceCounted(false)
         controller = RideController(scope, Ports(), ::config, store.myDeviceId(), isSaved = { store.find(it) != null }, log = PocService::log)
         // During a ride only its own riders may link: another partner would take over while it reconnects.
         link.savedPartner = { id -> if (rideActive()) null else store.find(id) }
@@ -91,14 +103,21 @@ class RideService : Service() {
         }
         link.onJoined = { p ->
             PocService.log("${p.name} connected")
-            store.set(p)
-            prefs.linkOn = true
-            controller.partnerChanged()
+            if (owedBye.remove(p.deviceId)) main.post { arm() } // which tells them goodbye
+            else {
+                store.set(p)
+                prefs.linkOn = true
+                controller.partnerChanged()
+            }
         }
-        link.onLinkUp = controller::linkUp
+        link.onLinkUp = { id, asHost ->
+            linkError.value = null
+            controller.linkUp(id, asHost)
+        }
         link.onLinkDown = controller::linkDown
         link.onLog = PocService::log
-        link.onError = { linkError.value = it }
+        // While pairing, a message stays until pairing works or ends.
+        link.onError = { if (it != null || !pairing.value) linkError.value = it }
         link.onPartnerInfo = { p ->
             // Same partner, new name or picture: keep it so the screens and the next ride show it.
             store.update(p)
@@ -107,8 +126,12 @@ class RideService : Service() {
         calls = RealCallWatcher(this, controller::realCallRinging, controller::realCallAnswered, controller::realCallEnded)
         scope.launch {
             controller.ui.collect {
+                val wasActive = rideActive()
                 ui.value = it
                 updateNotification(it)
+                if (rideActive()) awake.acquire(MAX_RIDE_MS) else if (awake.isHeld) awake.release()
+                // A name or picture changed during the ride goes out now, once the goodbyes have.
+                if (wasActive && !rideActive()) main.postDelayed({ if (!rideActive()) arm() }, AFTER_RIDE_MS)
             }
         }
     }
@@ -138,6 +161,7 @@ class RideService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         goForeground(ui.value)
         when (intent?.action) {
             ACTION_ARM, null -> arm()
@@ -185,17 +209,14 @@ class RideService : Service() {
                 linkError.value = null
                 pairing.value = true
                 found.value = emptyList()
+                keepGroup = link.isUp
+                pairedJoins = ui.value.canAddRider
                 // During a ride the call goes on. Otherwise pairing takes the radio: tell a linked partner we're going,
-                // so their phone disconnects too.
+                // so their phone waits free until we're back. Not a group's host: they'd take this phone out of it.
                 pairingInRide = link.isUp && rideActive()
-                val wait = if (link.isUp && !pairingInRide) BYE_MS else 0L
-                if (wait > 0) link.send(link.linkedIds, Msg.Bye())
-                main.postDelayed({
-                    if (pairing.value) link.startPairing(prefs.myName, prefs.myPic, keepLinks = pairingInRide) {
-                        found.value = it
-                        if (it.isNotEmpty()) linkError.value = null
-                    }
-                }, wait)
+                val bye = link.isUp && !pairingInRide && (link.isPair || link.isHost)
+                if (bye) link.sayBye(link.linkedIds)
+                main.postDelayed({ if (pairing.value) startPairing() }, if (bye) BYE_MS else 0L)
             }
             ACTION_PAIR_STOP -> endPairing()
             ACTION_CONFIRM_PAIR -> {
@@ -203,9 +224,9 @@ class RideService : Service() {
                 val name = intent.getStringExtra(EXTRA_NAME)
                 if (id != null && name != null) {
                     val p = Partner(id, name, ProfilePic.decode(intent.getStringExtra(EXTRA_PIC)) ?: ProfilePic())
-                    if (pairingInRide) {
+                    if (keepGroup) {
                         store.save(p)
-                        if (ui.value.canAddRider) store.addToGroup(id)
+                        if (if (pairingInRide) ui.value.canAddRider else pairedJoins) store.addToGroup(id)
                     } else store.set(p)
                     prefs.linkOn = true
                     controller.partnerChanged()
@@ -218,6 +239,7 @@ class RideService : Service() {
                 // so the partner's phone disconnects too, and wait free for any saved partner.
                 PocService.log("Disconnect tapped")
                 prefs.linkOn = false
+                owedBye += store.group().map { it.deviceId } - link.linkedIds
                 controller.hangUp()
                 leaving = true
                 main.postDelayed({
@@ -246,12 +268,22 @@ class RideService : Service() {
 
     /** The pairing screen was opened during a ride: the call goes on, and whoever is paired joins it. */
     private var pairingInRide = false
+    /** This phone was linked when the pairing screen was opened: whoever is paired doesn't replace the group. */
+    private var keepGroup = false
+    /** And there was room for them in it. */
+    private var pairedJoins = false
+
+    private fun startPairing() = link.startPairing(prefs.myName, prefs.myPic, keepLinks = pairingInRide) {
+        found.value = it
+        if (it.isNotEmpty()) linkError.value = null
+    }
 
     private fun endPairing() {
         pairing.value = false
         found.value = emptyList()
         if (pairingInRide) link.endPairing() else link.stop()
         pairingInRide = false
+        linkError.value = null
         arm()
     }
 
@@ -262,13 +294,15 @@ class RideService : Service() {
      * chosen, or disconnected), or off (no saved partner). Riders let go of are told goodbye first.
      */
     private fun arm() {
+        if (prefs.linkOn) owedBye.clear()
         if (leaving || pairing.value) return
         val want = if (prefs.linkOn) store.group() else emptyList()
         val gone = link.linkedIds - want.map { it.deviceId }.toSet()
         if (gone.isNotEmpty()) {
             PocService.log("Telling ${gone.joinToString { store.find(it)?.name ?: "the partner" }} we're disconnecting")
             leaving = true
-            link.send(gone, Msg.Bye())
+            owedBye -= gone
+            link.sayBye(gone)
             main.postDelayed({
                 leaving = false
                 link.drop(gone)
@@ -278,13 +312,14 @@ class RideService : Service() {
         }
         when {
             // Two phones talk over a link that can't take a third: tell the other one, then start over as a group.
-            want.size > 1 && link.isUp && link.isPair -> {
+            // So does a guest left alone with the host of a group, when it adds someone.
+            want.size > 1 && link.isUp && (link.isPair || !link.isHost) -> {
                 PocService.log("Switching to a group link")
                 leaving = true
                 link.send(link.linkedIds, Msg.Riders(want.map { Rider(it.deviceId, it.name, it.pic) }))
                 main.postDelayed({
                     leaving = false
-                    link.stop()
+                    if (!pairing.value) link.stop() // else after pairing
                     arm()
                 }, BYE_MS)
             }
@@ -314,7 +349,7 @@ class RideService : Service() {
         val inGroup = store.group().any { it.deviceId == id }
         if (leaving) {
             // Busy letting go of someone. If that's everyone there's nothing to add; else handle this one after.
-            if (inGroup && store.group().size > 1) main.postDelayed({ partnerLeft(id) }, BYE_MS)
+            if (inGroup && prefs.linkOn) main.postDelayed({ partnerLeft(id) }, BYE_MS)
             return
         }
         if (!prefs.linkOn || !inGroup) return
@@ -331,17 +366,26 @@ class RideService : Service() {
         controller.hangUp()
         // Let go of the link without saying goodbye back.
         link.stop()
+        if (pairing.value) {
+            // Pairing someone new during the ride that just ended: go on, now without a ride.
+            pairingInRide = false
+            keepGroup = false
+            startPairing()
+        }
         arm()
     }
 
     private fun shutDown() {
         calls.stop()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(lastStartId) // not when another start is already on its way: Android would crash the app
     }
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        if (awake.isHeld) awake.release()
+        pairing.value = false
+        found.value = emptyList()
         scope.cancel() // first: a ride event still queued could start the audio again
         link.stop()
         calls.stop()
@@ -397,20 +441,56 @@ class RideService : Service() {
      */
     private fun startRideVolumes() {
         rideVolumesLive = true
-        main.removeCallbacks(reapplyVolumes)
-        volumes.restore()
-        main.postDelayed(reapplyVolumes, 1_500)
-        main.postDelayed(reapplyVolumes, 4_000)
+        settleVolumes()
     }
 
-    private val reapplyVolumes = Runnable { if (rideVolumesLive) volumes.restore() }
+    private fun settleVolumes() {
+        main.removeCallbacks(reapplyVolumes)
+        volumes.restore()
+        // Once only, when the helmet is really on: later it would undo the rider's own volume keys.
+        volumesSettled = !volumes.onHelmet
+        volumeTries = VOLUME_TRIES
+        helmetSeen = false
+        if (!volumesSettled) main.postDelayed(reapplyVolumes, VOLUME_WAIT_MS)
+    }
+
+    private var volumeTries = 0
+    private var helmetSeen = false
+    /** The levels are the rider's, not ones the helmet just pushed. */
+    @Volatile private var volumesSettled = false
+
+    private val reapplyVolumes = object : Runnable {
+        override fun run() {
+            if (!rideVolumesLive) return
+            val open = volumes.helmetLinkOpen
+            if (open && !helmetSeen) {
+                helmetSeen = true
+                main.postDelayed(this, VOLUME_SETTLE_MS)
+                return
+            }
+            if (!open && --volumeTries > 0) {
+                main.postDelayed(this, VOLUME_WAIT_MS)
+                return
+            }
+            volumes.restore()
+            volumesSettled = true
+        }
+    }
+
+    /** Where the ride's sound goes, now and when a helmet connects or drops out during it. */
+    private fun routeChanged(route: String?) {
+        val was = audioRoute.value
+        audioRoute.value = route
+        if (rideVolumesLive && route != was) main.post { if (rideVolumesLive) settleVolumes() }
+    }
 
     private fun stopRoute() {
         main.removeCallbacks(reapplyVolumes)
         // Keep what the rider ended on (slider or volume keys) for the next ride.
-        if (rideVolumesLive) volumes.remember()
+        if (rideVolumesLive && volumesSettled) volumes.remember()
         rideVolumesLive = false
         route.stop()
+        audioRoute.value = null
     }
 
     // ---- foreground notification ----
@@ -430,7 +510,8 @@ class RideService : Service() {
             },
         )
         .setContentText(
-            if (!prefs.linkOn && !pairing.value) "Your partners can connect to this phone from their RideTalk."
+            if (micBlocked) "Open RideTalk once, so the others can hear you on a ride."
+            else if (!prefs.linkOn && !pairing.value) "Your partners can connect to this phone from their RideTalk."
             else "RideTalk keeps the link to the other phones open.",
         )
         .setOngoing(true)
@@ -452,12 +533,14 @@ class RideService : Service() {
         val types = foregroundTypes()
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, n, types)
+            micBlocked = false
         } catch (e: Exception) {
             // Started in the background (e.g. after Android restarted it): mic type isn't allowed then.
             PocService.log("Foreground with all types failed ($e); retrying with the link only")
+            micBlocked = true
             runCatching {
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, n, connectedDeviceType())
-            }
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(s), connectedDeviceType())
+            }.onFailure { PocService.log("Foreground failed: $it") }
         }
     }
 
@@ -494,6 +577,14 @@ class RideService : Service() {
         private const val HANG_UP_MS = 500L
         /** Time for the goodbye to reach the partner before the link is let go of. */
         private const val BYE_MS = 400L
+        /** After a ride, time for its last messages to go out before the phones may link again. */
+        private const val AFTER_RIDE_MS = 1_500L
+        /** The helmet's call link opens within a few seconds, and it often sends its own volume just after. */
+        private const val VOLUME_WAIT_MS = 500L
+        private const val VOLUME_TRIES = 12
+        private const val VOLUME_SETTLE_MS = 1_000L
+        /** Longer than any ride, so a forgotten one can't drain the battery for good. */
+        private const val MAX_RIDE_MS = 12 * 60 * 60 * 1000L
         private const val EXTRA_ID = "id"
         private const val EXTRA_NAME = "name"
         private const val EXTRA_PIC = "pic"
@@ -504,6 +595,8 @@ class RideService : Service() {
         private val ui = MutableStateFlow(RideUiState())
         /** Ride state for the screen. */
         val state: StateFlow<RideUiState> = ui
+        /** Where the ride's sound goes ("BLUETOOTH", "WIRED_HEADSET" or "SPEAKER"); null between rides or when unknown. */
+        val audioRoute = MutableStateFlow<String?>(null)
         private val pairing = MutableStateFlow(false)
         private val found = MutableStateFlow<List<Partner>>(emptyList())
         private val linkError = MutableStateFlow<String?>(null)

@@ -43,6 +43,7 @@ fun friendlyError(e: Throwable): String {
         Regex("\\b404\\b").containsMatchIn(m) ->
             "Nothing is published at the update link yet. If a new version was just released, try again in a few minutes."
         e is java.net.UnknownHostException -> "No internet connection."
+        e is java.net.SocketTimeoutException || e is java.net.SocketException -> "The connection was lost or is too slow. Try again."
         else -> m
     }
 }

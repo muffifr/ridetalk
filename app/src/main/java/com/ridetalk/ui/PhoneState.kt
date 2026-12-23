@@ -44,6 +44,13 @@ data class PhoneState(
             }
         }.toTypedArray()
 
+        /** What Android will ask for, in the words it uses on this version. */
+        fun permissionNames(sdk: Int = Build.VERSION.SDK_INT): String = when {
+            sdk >= 33 -> "Microphone, nearby devices, phone and notifications"
+            sdk >= 31 -> "Microphone, nearby devices, phone and precise location"
+            else -> "Microphone, phone and location"
+        }
+
         fun read(context: Context): PhoneState {
             val am = context.getSystemService(AudioManager::class.java)
             val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).mapNotNull { d ->

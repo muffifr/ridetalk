@@ -63,6 +63,14 @@ fun routeName(route: String): String = when (route.uppercase().trim()) {
     else -> route.lowercase()
 }
 
+/** Where a ride's sound goes, for the call screen: what the phone does, not just what is connected. */
+fun soundPlace(route: String?, helmet: Helmet?): String = when (route) {
+    "BLUETOOTH" -> helmet?.name ?: "Helmet"
+    "WIRED_HEADSET" -> "Earphones"
+    "SPEAKER" -> "Phone speaker"
+    else -> "Phone"
+}
+
 /** Things to sort on this phone before riding, in the order the home screen lists them. */
 enum class Setup { Bluetooth, Helmet, Permissions, Wifi, Location, Battery }
 
@@ -87,6 +95,8 @@ fun homeHeadline(
     linkUp: Boolean,
     route: String? = null,
     linkOn: Boolean = true,
+    /** Why this phone can't search for the others right now. */
+    linkError: String? = null,
 ): Headline {
     val helmet = state.helmet
     val helmetOk = helmet?.callAudio == true
@@ -98,10 +108,14 @@ fun homeHeadline(
             Headline("Disconnected from $partner", "Connect when you want to ride. Your partners can also connect to you.", StatusKind.Busy)
         canRide && linkUp -> Headline(
             "Ready to ride with $partner",
-            if (helmetOk) "${helmet!!.name} is connected and the phones are linked."
-            else "The phones are linked. No helmet is connected, so the phone's speaker will be used.",
+            when {
+                helmetOk -> "${helmet!!.name} is connected and the phones are linked."
+                helmet != null -> "The phones are linked, but ${helmet.name} is connected for music only, so a ride can't use its mic."
+                else -> "The phones are linked. No helmet is connected, so your earphones or the phone's speaker will be used."
+            },
             StatusKind.Ready,
         )
+        canRide && linkError != null -> Headline("Can't look for $partner's phone", linkError, StatusKind.Attention)
         canRide ->
             Headline("Looking for $partner's phone", "Open RideTalk on it and keep it close. It links by itself.", StatusKind.Busy)
         phoneReady ->

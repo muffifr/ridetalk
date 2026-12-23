@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
@@ -16,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +65,7 @@ fun SetupList(s: PhoneState, permsDeniedBefore: Boolean, onAskPermissions: () ->
                 ) { PhoneSettings.bluetooth(c) }
                 Setup.Permissions -> Fix(
                     "Allow permissions",
-                    "Microphone, nearby devices, phone and notifications." + if (permsDeniedBefore) " Opens app settings." else "",
+                    "${PhoneState.permissionNames()}." + if (permsDeniedBefore) " Opens app settings." else "",
                     Icons.Filled.Lock,
                 ) { if (permsDeniedBefore) PhoneSettings.appDetails(c) else onAskPermissions() }
                 Setup.Wifi -> Fix("Turn on Wi-Fi", "It links the two phones. No network or internet is needed.", RideIcons.Wifi) {
@@ -167,57 +170,69 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenHelmetCheck: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Why this phone can't search for the others right now. */
+    linkError: String? = null,
 ) {
     val riding = rideActive(ride.state)
     val testCall = phase != CallPhase.Idle
     val who = partner ?: ride.partnerName
-    val headline = rideHeadline(ride.state, who ?: "your partner", group = ride.riders.size > 1, hosting = ride.hosting, micMuted = ride.micMuted, mutedBy = ride.mutedBy)
-        ?: homeHeadline(phase, state, partner, ride.linkUp, route, linkOn = linkOn)
-    val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp, ride.micMuted)
+    val headline = rideHeadline(ride.state, who ?: "your partner", group = ride.riders.size > 1, hosting = ride.hosting, micMuted = ride.micMuted, mutedBy = ride.mutedBy, othersOnCall = ride.othersOnCall)
+        ?: homeHeadline(phase, state, partner, ride.linkUp, route, linkOn = linkOn, linkError = linkError)
+    val pill = heroPill(ride.state, phase, headline.kind, partner, linkOn, ride.linkUp, ride.micMuted, ride.othersOnCall)
+    val busy = riding || testCall
 
     // With a group already, a tap on another partner can mean add them or switch to them, so ask.
     var picked by remember { mutableStateOf<Partner?>(null) }
     fun pick(p: Partner) = if (linkOn && ride.riders.isNotEmpty()) picked = p else onConnectTo(p)
-    picked?.let { p -> AddOrSwitchDialog(p, ride, onAddRider, onConnectTo, onDismiss = { picked = null }) }
+    if (!busy) picked?.let { p -> AddOrSwitchDialog(p, ride, onAddRider, onConnectTo, onDismiss = { picked = null }) }
 
     var pickingMine by rememberSaveable { mutableStateOf(false) }
-    if (pickingMine) PicPickerDialog(myName, myPic, { pickingMine = false; onMyPic(it) }, { pickingMine = false })
+    if (pickingMine && !busy) PicPickerDialog(myName, myPic, { pickingMine = false; onMyPic(it) }, { pickingMine = false })
     /** The helmet whose picture is being chosen. */
     var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
-    pickingFor?.let { h ->
+    if (!busy) pickingFor?.let { h ->
         PicPickerDialog(
             h, helmetPic ?: ProfilePic(PicIcon.Headset, PicColor.Slate), { pickingFor = null; onHelmetPic(h, it) }, { pickingFor = null },
             title = "Helmet icon", note = "Only this phone shows it. Each helmet keeps its own.",
         )
     }
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    // A ride or test call that begins closes what was open, or it would cover Hang up and come back afterwards.
+    LaunchedEffect(busy) {
+        if (busy) {
+            picked = null
+            pickingMine = false
+            pickingFor = null
+        }
+    }
+
+    val network = @Composable {
+        RiderNetwork(
+            myName, myPic,
+            networkNodes(ride, partners, linkOn, state.helmet, busy),
+            onPartner = ::pick,
+            onMute = onMute.takeIf { riding },
+            micMuted = ride.micMuted,
+            onMuteMic = onMuteMic.takeIf { riding },
+            // Between calls only: on the road a stray tap shouldn't open a picker.
+            onMyPic = { pickingMine = true }.takeIf { !busy },
+            helmetPic = helmetPic,
+            onHelmetPic = { pickingFor = state.helmet?.name }.takeIf { !busy },
+            onAdd = onPair.takeIf { !busy && state.missing.isEmpty() },
+        )
+    }
+    if (riding) {
+        CallPanel(
+            ride, who ?: "Your partner", pill,
+            detail = headline.detail.takeIf { ride.micMuted || ride.othersOnCall || ride.state != State.Live },
+            soundOn = soundPlace(route, state.helmet),
+            partners, network, onMuteAll, onSaveRider, onAddRider, onPair, onHangUpRide, onDisconnect,
+            modifier,
+        )
+        return
+    }
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(4.dp))
-        val busy = riding || testCall
-        val network = @Composable {
-            RiderNetwork(
-                myName, myPic,
-                networkNodes(ride, partners, linkOn, state.helmet, busy),
-                onPartner = ::pick,
-                onMute = onMute.takeIf { riding },
-                micMuted = ride.micMuted,
-                onMuteMic = onMuteMic.takeIf { riding },
-                // Between calls only: on the road a stray tap shouldn't open a picker.
-                onMyPic = { pickingMine = true }.takeIf { !busy },
-                helmetPic = helmetPic,
-                onHelmetPic = { pickingFor = state.helmet?.name }.takeIf { !busy },
-                onAdd = onPair.takeIf { !busy && state.missing.isEmpty() },
-            )
-        }
-        if (riding) {
-            CallPanel(
-                ride, who ?: "Your partner", pill,
-                detail = headline.detail.takeIf { ride.micMuted || ride.state != State.Live },
-                soundOn = state.helmet?.takeIf { it.callAudio }?.name ?: "Phone or earphones",
-                partners, network, onMuteAll, onSaveRider, onAddRider, onPair, onHangUpRide, onDisconnect,
-            )
-            return@Column
-        }
         RideHero(
             network = network,
             pill = pill,
@@ -247,6 +262,7 @@ fun HomeScreen(
         }
         if (testCall) return@Column
 
+        ride.notice?.let { StatusCard(Headline("About your last ride", it, StatusKind.Busy)) }
         UpdateBanner(onOpenSettings)
         SetupList(state, permsDeniedBefore, onAskPermissions)
         if (partners.isNotEmpty()) {

@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -279,7 +280,8 @@ fun SettingRow(
 ) {
     val cs = MaterialTheme.colorScheme
     val click = when {
-        !enabled -> Modifier
+        // Says "disabled" to a screen reader; a row that never does anything isn't.
+        !enabled -> Modifier.semantics(mergeDescendants = true) { if (onClick != null) disabled() }
         checked != null && onClick != null -> Modifier.toggleable(checked, role = Role.Switch) { onClick() }
         onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
         else -> Modifier
@@ -296,8 +298,9 @@ fun SettingRow(
         Column(Modifier.weight(1f).padding(start = if (icon != null || leading != null) 16.dp else 0.dp, end = 8.dp)) {
             val alpha = if (enabled) 1f else 0.5f
             Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface.copy(alpha = alpha))
+            // Not faded with the title: it's what says why the row can't be used.
             if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant.copy(alpha = alpha))
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             }
         }
         when {

@@ -2,7 +2,11 @@ package com.ridetalk.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -31,9 +35,14 @@ fun AppFrame(
     onOpenSettings: () -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    // Also clear of a camera cutout, which sits at the side when the phone is held sideways.
+    val clear = WindowInsets.safeDrawing
+    val bar = clear.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
     Scaffold(
+        contentWindowInsets = clear,
         topBar = {
             if (isHome) TopAppBar(
+                windowInsets = bar,
                 title = { Text(title, style = MaterialTheme.typography.displaySmall, maxLines = 1) },
                 navigationIcon = {
                     Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.padding(start = 12.dp, end = 4.dp).size(36.dp))
@@ -42,6 +51,7 @@ fun AppFrame(
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
                 },
             ) else CenterAlignedTopAppBar(
+                windowInsets = bar,
                 title = { Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

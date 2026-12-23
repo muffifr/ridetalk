@@ -5,11 +5,16 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import com.ridetalk.service.RideService
 import com.ridetalk.ui.AppPrefs
 
+/** Android's own stream for calls over a Bluetooth headset. Hidden, but it's the one the volume keys move there. */
+private const val STREAM_BLUETOOTH_SCO = 6
+
 /**
- * The two volumes that matter on a ride: the partner's voice (the phone's call volume, which is what
- * RideTalk's voice track plays at) and music from other apps (media volume).
+ * The two volumes that matter on a ride: the partner's voice (the call volume of whatever RideTalk's voice
+ * plays on: the phone keeps a separate one for a Bluetooth headset's call link) and music from other apps
+ * (media volume). The levels for a helmet and for the phone itself are kept apart.
  *
  * The rider sets each once, from the ride screen or with the phone's volume keys. RideTalk keeps the last
  * level and puts it back at the start of every ride, so nothing needs touching on the next ride.
@@ -19,18 +24,34 @@ class RideVolumes(context: Context, private val log: (String) -> Unit = {}) {
     private val am = context.getSystemService(AudioManager::class.java)
     private val prefs = AppPrefs(context)
 
-    enum class Kind(val stream: Int, val label: String) {
-        Voice(AudioManager.STREAM_VOICE_CALL, "partner's voice"),
-        Music(AudioManager.STREAM_MUSIC, "music"),
+    enum class Kind(val label: String) { Voice("partner's voice"), Music("music") }
+
+    /** The ride's sound goes to a helmet, or will as soon as its call link is open. */
+    val onHelmet: Boolean get() = RideService.audioRoute.value == "BLUETOOTH"
+
+    /** The helmet's call link carries sound now. */
+    val helmetLinkOpen: Boolean
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            am.communicationDevice?.type.let { it == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it == AudioDeviceInfo.TYPE_BLE_HEADSET }
+        } else am.isBluetoothScoOn
+
+    private fun stream(k: Kind): Int = when {
+        k == Kind.Music -> AudioManager.STREAM_MUSIC
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (am.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) STREAM_BLUETOOTH_SCO else AudioManager.STREAM_VOICE_CALL
+        am.isBluetoothScoOn -> STREAM_BLUETOOTH_SCO
+        else -> AudioManager.STREAM_VOICE_CALL
     }
 
-    private fun min(k: Kind) =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) am.getStreamMinVolume(k.stream) else 0
-
-    private fun max(k: Kind) = am.getStreamMaxVolume(k.stream)
+    /** Android refuses to say it for the hidden stream, whose lowest level is 0 or 1: 0 is close enough. */
+    private fun min(stream: Int) =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) runCatching { am.getStreamMinVolume(stream) }.getOrDefault(0) else 0
 
     /** The level the phone is at now, 0–100. */
-    fun percent(k: Kind): Int = VolumeLevel.toPercent(am.getStreamVolume(k.stream), min(k), max(k))
+    fun percent(k: Kind): Int {
+        val s = stream(k)
+        return VolumeLevel.toPercent(am.getStreamVolume(s), min(s), am.getStreamMaxVolume(s))
+    }
 
     /** The rider moved a slider: set it now and keep it for the next rides. */
     fun set(k: Kind, percent: Int) {
@@ -53,7 +74,10 @@ class RideVolumes(context: Context, private val log: (String) -> Unit = {}) {
 
     /** Ride ending: keep whatever the rider ended on, including volume-key presses during the ride. */
     fun remember() {
-        for (k in Kind.entries) runCatching { save(k, percent(k)) }
+        for (k in Kind.entries) runCatching {
+            // Muted by the phone, not by the rider: saved as 0 %, music would stay silent on every later ride.
+            if (k == Kind.Voice || !am.isStreamMute(AudioManager.STREAM_MUSIC)) save(k, percent(k))
+        }
     }
 
     /** One line for the Test log: what other apps are playing and where it goes. */
@@ -73,20 +97,15 @@ class RideVolumes(context: Context, private val log: (String) -> Unit = {}) {
         "Volumes: $vol. Music players: ${players.size}, media goes to: $where"
     }.getOrElse { "Volumes: unknown ($it)" }
 
-    private fun saved(k: Kind) = when (k) {
-        Kind.Voice -> prefs.rideVoicePercent
-        Kind.Music -> prefs.rideMusicPercent
-    }
+    private fun saved(k: Kind) = prefs.ridePercent(k == Kind.Music, onHelmet)
 
-    private fun save(k: Kind, percent: Int) = when (k) {
-        Kind.Voice -> prefs.rideVoicePercent = percent
-        Kind.Music -> prefs.rideMusicPercent = percent
-    }
+    private fun save(k: Kind, percent: Int) = prefs.setRidePercent(k == Kind.Music, onHelmet, percent)
 
     private fun setNow(k: Kind, percent: Int) {
         runCatching {
             if (k == Kind.Music && percent > 0) unmuteMusic()
-            am.setStreamVolume(k.stream, VolumeLevel.toIndex(percent, min(k), max(k)), 0)
+            val s = stream(k)
+            am.setStreamVolume(s, VolumeLevel.toIndex(percent, min(s), am.getStreamMaxVolume(s)), 0)
         }.onFailure { log("Couldn't set the ${k.label} volume: $it") }
     }
 
