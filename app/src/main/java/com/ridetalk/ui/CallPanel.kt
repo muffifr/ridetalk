@@ -4,12 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -74,10 +77,9 @@ fun CallPanel(
         RidersOnRide(ride, partners, onSave, { ridersOpen = false; onAddRider(it) }, { ridersOpen = false; onPairNew() })
     }
 
-    // The three buttons stay put at the bottom: Hang up must never need scrolling, also sideways or with a full group.
-    Column(modifier.padding(bottom = 12.dp)) {
+    val details: @Composable (Modifier) -> Unit = { m ->
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            m.verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
@@ -114,7 +116,9 @@ fun CallPanel(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+    }
+    val buttons: @Composable (Modifier) -> Unit = { m ->
+        Row(m, verticalAlignment = Alignment.Top) {
             val side = Modifier.weight(1f)
             CallButton("Volume", RideIcons.VolumeUp, side, onClick = { volumeOpen = true })
             CallButton(
@@ -122,6 +126,18 @@ fun CallPanel(
                 container = cs.error, content = cs.onError, onClick = onHangUp,
             )
             CallButton("Riders", Icons.Filled.Add, side, onClick = { ridersOpen = true })
+        }
+    }
+
+    // The three buttons stay put: Hang up must never need scrolling. Under the riders, or beside them on a phone
+    // held sideways, where there is no room for both.
+    BoxWithConstraints(modifier.padding(bottom = 12.dp)) {
+        if (maxHeight < 400.dp && maxWidth >= 560.dp) Row(verticalAlignment = Alignment.CenterVertically) {
+            details(Modifier.weight(1f).fillMaxHeight())
+            buttons(Modifier.width(280.dp))
+        } else Column {
+            details(Modifier.weight(1f).fillMaxWidth())
+            buttons(Modifier.fillMaxWidth().padding(top = 8.dp))
         }
     }
 }
