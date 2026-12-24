@@ -1,3 +1,5 @@
+> Historical: how RideTalk was planned in December 2026. The app has moved on (no ringing, groups of up to 4 riders). See [HANDOFF.md](../HANDOFF.md) for how it is now.
+
 # RideTalk: phone-to-phone helmet intercom (design)
 
 Date: 2026-12-14. Working name: RideTalk.

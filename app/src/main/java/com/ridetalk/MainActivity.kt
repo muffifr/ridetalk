@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.ridetalk.debug.PocService
 import com.ridetalk.pairing.Partner
@@ -44,6 +45,9 @@ import com.ridetalk.ui.PhoneState
 import com.ridetalk.ui.RideTalkTheme
 import com.ridetalk.ui.SettingsScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 private enum class Screen(val title: String) { Home("RideTalk"), Settings("Settings"), Log("Test log"), Pair("Pair with partner"), HelmetCheck("Helmet check") }
 
@@ -77,6 +81,12 @@ class MainActivity : ComponentActivity() {
         }
         refresh()
         if (savedInstanceState == null && phoneState?.permsGranted != true) askPermissions.launch(PhoneState.neededPermissions())
+        // Hang up without unlocking, but only while there is something to hang up. Not in the screens' own code:
+        // they rest while the phone is locked, which is just when a partner may start the ride.
+        lifecycleScope.launch {
+            combine(RideService.state, PocService.phase) { r, p -> rideActive(r.state) || p != CallPhase.Idle }
+                .distinctUntilChanged().collect(::showOverLockScreen)
+        }
         setContent { RideTalkTheme { App() } }
     }
 
@@ -102,6 +112,13 @@ class MainActivity : ComponentActivity() {
         linkOn = prefs.linkOn
     }
 
+    private fun showOverLockScreen(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) return setShowWhenLocked(on)
+        @Suppress("DEPRECATION")
+        val flag = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+        if (on) window.addFlags(flag) else window.clearFlags(flag)
+    }
+
     private fun applyKeepScreenOn(busy: Boolean) {
         if (prefs.keepScreenOn && busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -118,6 +135,7 @@ class MainActivity : ComponentActivity() {
         val lines by PocService.lines.collectAsStateWithLifecycle()
         val ride by RideService.state.collectAsStateWithLifecycle()
         val found by RideService.pairCandidates.collectAsStateWithLifecycle()
+        val rideRoute by RideService.audioRoute.collectAsStateWithLifecycle()
         val linkError by RideService.error.collectAsStateWithLifecycle()
         val riding = rideActive(ride.state)
         val busy = riding || phase != CallPhase.Idle
@@ -169,7 +187,7 @@ class MainActivity : ComponentActivity() {
                     HomeScreen(
                         state = state,
                         phase = phase,
-                        route = route,
+                        route = if (riding) rideRoute else route,
                         ride = ride,
                         // Linked, the ride knows everyone, also riders only the host has saved.
                         partner = ride.partnerName.takeIf { linkOn && ride.linkUp } ?: groupName(group.map { it.name }),
@@ -218,7 +236,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenSettings = { goTo(Screen.Settings) },
                         onOpenHelmetCheck = { goTo(Screen.HelmetCheck) },
-                        modifier = body.verticalScroll(rememberScrollState()),
+                        modifier = body,
+                        linkError = linkError.takeIf { !ride.linkUp },
                     )
                 }
                 Screen.Settings -> SettingsScreen(
@@ -239,7 +258,6 @@ class MainActivity : ComponentActivity() {
                 )
                 Screen.Pair -> {
                     var confirmed by remember { mutableStateOf(false) }
-                    val addingToRide = rememberSaveable { riding }
                     DisposableEffect(Unit) {
                         // Rotating keeps the search going: a partner who already tapped Confirm no longer announces
                         // itself, so a fresh search would never find it again.
@@ -257,7 +275,8 @@ class MainActivity : ComponentActivity() {
                             prefs.linkOn = true
                             linkOn = true
                             RideService.confirmPair(this@MainActivity, it)
-                            if (addingToRide) partners.save(it) else partners.set(it)
+                            // Shown at once; whether they join or replace the group is for the service to say.
+                            partners.save(it)
                             refresh()
                             screen = Screen.Home
                         },

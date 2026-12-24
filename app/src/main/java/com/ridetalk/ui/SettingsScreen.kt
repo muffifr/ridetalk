@@ -111,7 +111,7 @@ fun SettingsScreen(
                     value = name,
                     onValueChange = {
                         name = it.take(EndpointInfo.MAX_NAME)
-                        if (name.isNotBlank()) prefs.myName = name
+                        prefs.myName = name // blank: back to the phone's own name
                     },
                     label = { Text("Your name") },
                     supportingText = { Text("Your partner's phone shows this name.") },
@@ -167,16 +167,16 @@ fun SettingsScreen(
             RowDivider()
             SettingRow("Bluetooth", "Pair or reconnect your helmet headset", RideIcons.Bluetooth) { PhoneSettings.bluetooth(c) }
             RowDivider()
-            SettingRow("App permissions", "Microphone, nearby devices, phone, notifications", Icons.Filled.Lock) { PhoneSettings.appDetails(c) }
+            SettingRow("App permissions", PhoneState.permissionNames(), Icons.Filled.Lock) { PhoneSettings.appDetails(c) }
         }
 
         Section("Help") {
             SettingRow("Check your helmet", "Speaker, microphone and a test call", RideIcons.Headset, onClick = onOpenHelmetCheck)
             RowDivider()
-            SettingRow("Test log", "What happened during the last test call, to share if something goes wrong", RideIcons.Description, onClick = onOpenLog)
+            SettingRow("Test log", "What happened on rides, links and tests, to share if something goes wrong", RideIcons.Description, onClick = onOpenLog)
         }
 
-        UpdateCard()
+        UpdateCard(riding)
 
         Text(
             "RideTalk ${BuildConfig.VERSION_NAME} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",

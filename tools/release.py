@@ -27,6 +27,8 @@ def vt(v):
 if __name__ == "__main__":
     if len(sys.argv) < 2 or not re.fullmatch(r"\d+\.\d+\.\d+", sys.argv[1]):
         sys.exit(__doc__)
+    if "--no-push" not in sys.argv and git("rev-parse", "--abbrev-ref", "HEAD") != "main":
+        sys.exit("Switch to main first: this pushes everything on the current branch to main.")
     new = sys.argv[1]
     notes = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith("--") else f"Version {new}"
     g = GRADLE.read_text(encoding="utf-8")

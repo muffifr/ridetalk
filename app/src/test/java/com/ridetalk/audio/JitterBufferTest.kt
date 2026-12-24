@@ -2,6 +2,7 @@ package com.ridetalk.audio
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -202,5 +203,43 @@ class JitterBufferTest {
         val jb = JitterBuffer(targetFrames = 2, frameMs = 10)
         jb.push(0, frame(0)); jb.push(1, frame(1)); jb.push(2, frame(2))
         assertEquals(30, jb.delayMs)
+    }
+
+    private fun intercom() = JitterBuffer(targetFrames = 3, minTarget = 2, maxTarget = 12, maxFrames = 20, frameBytes = 4, windowPops = 50, calmWindows = 10, frameMs = 10)
+
+    private fun loud(v: Int = 9) = byteArrayOf(0, v.toByte(), 0, v.toByte())
+
+    @Test
+    fun `muting again and again adds no delay`() {
+        val b = intercom()
+        var seq = 0
+        repeat(10) {
+            repeat(200) { b.push(seq++, loud()); b.pop() }
+            repeat(200) { b.pop() } // muted
+        }
+        assertTrue("cushion ${b.target}", b.target <= 3)
+        assertEquals(0, b.size)
+        assertEquals(0, b.underruns)
+    }
+
+    @Test
+    fun `what was left before a pause is not played after it`() {
+        val b = intercom()
+        for (i in 0..5) b.push(i, loud(1))
+        repeat(10) { b.pop() }
+        b.push(6, loud(1)) // the last word's tail, too short to play
+        repeat(60) { b.pop() }
+        for (i in 7..12) b.push(i, loud(2))
+        val heard = List(6) { b.pop()[1].toInt() }
+        assertFalse(1 in heard)
+        assertTrue(2 in heard)
+    }
+
+    @Test
+    fun `a rider who counts from the start again is heard`() {
+        val b = intercom()
+        for (i in 50_000..50_005) { b.push(i, loud()); b.pop() }
+        for (i in 10..15) b.push(i, loud(5))
+        assertEquals(5, List(4) { b.pop()[1].toInt() }.max())
     }
 }

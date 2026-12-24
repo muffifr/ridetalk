@@ -22,6 +22,7 @@ import com.ridetalk.pairing.EndpointInfo
 import com.ridetalk.pairing.MAX_RIDERS
 import com.ridetalk.pairing.ProfilePic
 import com.ridetalk.pairing.Partner
+import kotlin.random.Random
 
 /**
  * The offline links between the riders' phones, over Google Nearby Connections
@@ -63,8 +64,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     var onLinkDown: (String) -> Unit = {}
     /** Diagnostics for the log screen. */
     var onLog: (String) -> Unit = {}
-    /** Nearby refused to search or announce: a short reason for the screen. */
-    var onError: (String) -> Unit = {}
+    /** Nearby refused to search or announce: a short reason for the screen; null once a search works. */
+    var onError: (String?) -> Unit = {}
     /** A rider announced a new name or picture: the caller stores it. */
     var onPartnerInfo: (Partner) -> Unit = {}
     /** Looks up a saved partner by device id: only they may connect. */
@@ -93,6 +94,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
     val isPair: Boolean get() = pairMode
     /** This phone, wanting one rider at most, is looking for a group's host rather than a pair. */
     private var groupTurn = false
+    /** The host of the group this phone was last a guest in: they only meet on a star, so look there for longer. */
+    private var groupHost: String? = null
     /** The other phone said it is about to host a group. */
     private var groupForming = false
     private val pacer = VoicePacer(android.os.SystemClock::elapsedRealtime)
@@ -152,7 +155,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         client.startDiscovery(PAIR_SERVICE, pairDiscovery, discovery(pair))
             .addOnFailureListener { pairFail("Pairing: can't search", it) }
         main.removeCallbacks(pairFlip)
-        if (links.isEmpty()) main.postDelayed(pairFlip, if (pair) PAIR_TURN_MS else PAIR_GROUP_TURN_MS)
+        // Each turn a little different in length: two phones in the same rhythm could keep missing each other.
+        if (links.isEmpty()) main.postDelayed(pairFlip, (if (pair) PAIR_TURN_MS else PAIR_GROUP_TURN_MS).let { it + Random.nextLong(it) })
     }
 
     private var pairGroupTurn = false
@@ -218,6 +222,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         wanted = group.associateByTo(LinkedHashMap()) { it.deviceId }
         myName = name
         myPic = pic
+        groupTurn = backToGroup()
         onLog("Looking for ${names()}")
         search()
     }
@@ -269,6 +274,16 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             .addOnFailureListener { onLog("Send failed for $m: ${it.message}") }
     }
 
+    /** Tells these riders this phone lets go of them; [drop] or [stop] follows a moment later. */
+    fun sayBye(ids: Collection<String>) {
+        send(ids, Msg.Bye())
+        // They let go at once, and that must not make this phone look for them again.
+        if (ids.containsAll(wanted.keys)) wanted = LinkedHashMap()
+    }
+
+    /** Wants just the host of the group it was in. */
+    private fun backToGroup() = groupHost != null && wanted.keys.singleOrNull() == groupHost
+
     /** Lets go of these riders' links; the others stay. */
     fun drop(ids: Collection<String>) {
         for ((ep, id) in links) if (id in ids) {
@@ -290,17 +305,32 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         if (!seeking) {
             val info = EndpointInfo.announce(myDeviceId, myName, myPic, wanted.keys, linked = links.isNotEmpty())
             client.startAdvertising(info, service, lifecycle, advertising(pairMode))
-                .addOnFailureListener { fail("Can't announce this phone", it) }
+                .addOnFailureListener { if (fail("Can't announce this phone", it) && links.isNotEmpty()) announceAgainIn(ANNOUNCE_RETRY_MS) }
         }
         // A host with a rider linked only waits for the rest: searching would slow the voice down.
-        if (links.isNotEmpty()) return
+        if (links.isNotEmpty()) return announceAgainIn(ANNOUNCE_AGAIN_MS)
         client.startDiscovery(service, rideDiscovery, discovery(pairMode, lowPower = free))
+            .addOnSuccessListener { onError(null) }
             .addOnFailureListener { fail("Can't search for partners", it) }
         main.removeCallbacks(refresh)
-        main.postDelayed(refresh, if (seeking) GROUP_TURN_MS else REFRESH_MS)
+        main.postDelayed(refresh, if (seeking && !backToGroup()) GROUP_TURN_MS else REFRESH_MS)
+    }
+
+    /** Announcing can fail or go stale too, and a missing rider must still find the way back into the ride. */
+    private val announceAgain: Runnable = Runnable {
+        if (links.isEmpty() || !searching) return@Runnable
+        if (connecting.isNotEmpty()) return@Runnable announceAgainIn(ANNOUNCE_RETRY_MS)
+        stopSearching()
+        search()
+    }
+
+    private fun announceAgainIn(ms: Long) {
+        main.removeCallbacks(announceAgain)
+        main.postDelayed(announceAgain, ms)
     }
 
     private fun stopSearching() {
+        main.removeCallbacks(announceAgain)
         main.removeCallbacks(refresh)
         main.removeCallbacks(fallback)
         main.removeCallbacks(retry)
@@ -467,7 +497,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
         override fun onDisconnected(endpointId: String) {
             val id = links[endpointId] ?: return
-            onLog("Link to ${wanted[id]?.name} lost")
+            onLog("Link to ${wanted[id]?.name ?: "a rider"} lost")
             unlinked(endpointId, id)
             // Announce again, now that someone is missing. The ride matters more than pairing someone new.
             if (pairing != null) {
@@ -481,6 +511,7 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
 
     private fun linked(ep: String, who: Partner, joining: Boolean) {
         guest = joining
+        groupHost = who.deviceId.takeIf { joining && !pairMode }
         // Left behind, another rider's pending request would hold up every reconnect.
         if (joining) dropPending()
         val group = who.deviceId in wanted
@@ -514,7 +545,8 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
             val from = links[endpointId] ?: return
             val m = Protocol.decode(bytes) ?: return
             if (m is Msg.Heard) return pacer.heard(endpointId, m)
-            if (m is Msg.Riders && pairMode && m.riders.size > 1) groupForming = true
+            // From a pair's partner, or from the only guest left in a group. A host sends its group these all the time.
+            if (m is Msg.Riders && (pairMode || !guest) && m.riders.size > 1) groupForming = true
             if (m is Msg.Audio && pacer.received(endpointId, m)) {
                 main.postDelayed({ confirmVoice(endpointId) }, if (pairMode) VoicePacer.PAIR_CONFIRM_MS else VoicePacer.CONFIRM_MS)
             }
@@ -590,8 +622,11 @@ class NearbyLink(context: Context, private val myDeviceId: String) {
         const val FALLBACK_MS = 2_000L
         const val CONNECT_TIMEOUT_MS = 12_000L
         const val REFRESH_MS = 20_000L
+        const val ANNOUNCE_AGAIN_MS = 60_000L
+        const val ANNOUNCE_RETRY_MS = 5_000L
         /** Shorter than [REFRESH_MS], so two phones that look for each other always meet as a pair. */
         const val GROUP_TURN_MS = 8_000L
+        /** Turns on the pairing screen last this long up to twice as long. */
         const val PAIR_TURN_MS = 10_000L
         const val PAIR_GROUP_TURN_MS = 5_000L
     }

@@ -52,7 +52,13 @@ data class RideUiState(
     val micMuted: Boolean = false,
     /** Who muted this rider; null when they did it themselves. */
     val mutedBy: String? = null,
+    /** Why the last ride didn't start or ended by itself, until the next one; null when there is nothing to explain. */
+    val notice: String? = null,
 ) {
+    /** The ride is on, but everyone else is on a phone call: silence, with a reason. */
+    val othersOnCall: Boolean
+        get() = state == State.Live && riders.any { it.link == RiderLink.OnHold } && riders.none { it.link == RiderLink.InRide }
+
     /** In a pair either rider can: a guest who adds someone links again as the host. */
     val canAddRider: Boolean get() = riders.size < MAX_RIDERS - 1 && (hosting || riders.size == 1)
 }
@@ -133,6 +139,7 @@ class RideController(
     private val mutes = mutableMapOf<String, String>()
     /** The session was told the others are on hold. */
     private var allHeld = false
+    private var notice: String? = null
 
     private val _ui = MutableStateFlow(uiState())
     val ui: StateFlow<RideUiState> = _ui
@@ -158,7 +165,11 @@ class RideController(
     /** The rider tapped Start ride. Needs a link to someone. */
     fun startRide() = post {
         if (session != null || linked.isEmpty()) return@post
-        if (realCall) return@post log("Ride not started: a phone call is using the helmet")
+        if (realCall) {
+            log("Ride not started: a phone call is using the helmet")
+            notice = "You're on a phone call. Start the ride when it ends."
+            return@post publish()
+        }
         left.clear()
         val s = newSession() ?: return@post
         asked += linked
@@ -172,9 +183,6 @@ class RideController(
             run(s, Event.LocalHangUp)
         }
     }
-
-    /** From the call system: answer, reject, hang up, hold and unhold. */
-    fun callEvent(e: Event) = post { session?.let { run(it, e) } }
 
     /** A real phone call started ringing. */
     fun realCallRinging() = realCall(true, Event.RealCallIncoming)
@@ -252,14 +260,15 @@ class RideController(
         held -= id
         sentRoster = emptyList()
         toldToStop.removeAll { it.first == id } // the last link may have dropped before our hang-up got through
-        val s = session
-        if (s == null) return@post publish()
-        val back = id in asked
-        if (asHost || back) asked += id
+        if (session == null) {
+            notice = null
+            return@post publish()
+        }
+        // Also when they were in it already: their app may have restarted. Before anything else about this ride,
+        // which a phone that isn't in it would answer with a hang-up.
+        if (asHost) invite(setOf(id))
         sync()
         val ride = session?.rideId ?: return@post
-        // Also when they were in it already: their app may have restarted.
-        if (asHost) invite(setOf(id))
         if (session?.state == State.OnHold) ports.send(setOf(id), Msg.Hold(ride))
     }
 
@@ -458,7 +467,10 @@ class RideController(
 
     private fun uiState(): RideUiState {
         val r = riders()
-        return RideUiState(session?.state ?: State.Idle, linked.isNotEmpty(), groupName(r.map { it.name }), r, hosting, myId in mutes, mutes[myId]?.let { by -> r.firstOrNull { it.id == by }?.name })
+        return RideUiState(
+            session?.state ?: State.Idle, linked.isNotEmpty(), groupName(r.map { it.name }), r, hosting, myId in mutes,
+            mutedBy = mutes[myId]?.let { by -> r.firstOrNull { it.id == by }?.name }, notice = notice,
+        )
     }
 
     /** Brings the screen, the audio threads and (on the host) the guests' lists up to date. */
@@ -496,7 +508,7 @@ class RideController(
             Effect.SetHold -> ports.setHold()
             Effect.Disconnect -> if (toneMs > 0) {
                 // Let the closing tone reach the helmet before the call (and its audio route) goes.
-                val wait = toneMs
+                val wait = toneMs + TONE_TAIL_MS
                 scope.launch {
                     delay(wait)
                     if (session == null) ports.disconnect()
@@ -505,7 +517,8 @@ class RideController(
             is Effect.Send -> ports.send(asked.filter { it in linked }, f.msg)
             Effect.StartAudio -> ports.startAudio()
             Effect.StopAudio -> ports.stopAudio()
-            is Effect.PlayTone -> {
+            // A real phone call has the helmet: no beeps into it.
+            is Effect.PlayTone -> if (!realCall) {
                 ports.playTone(f.tone)
                 toneMs = toneMillis(f.tone)
             }
@@ -519,6 +532,7 @@ class RideController(
             }
             is Effect.CancelTimer -> timers.remove(f.kind)?.cancel()
         }
+        notice = if (s.state == State.Ended) whyEnded(before, e) else null
         if (s.state == State.Ended) {
             timers.values.forEach { it.cancel() }
             timers.clear()
@@ -532,6 +546,21 @@ class RideController(
         publish()
     }
 
+    /** For the screen, when a ride ends and nobody on this phone tapped Hang up. */
+    private fun whyEnded(before: State, e: Event): String? {
+        val who = _ui.value.partnerName ?: "Your partner"
+        val connecting = before == State.Ringing || before == State.WaitingForPartner || before == State.Idle
+        return when {
+            e == Event.ReconnectTimeout -> "The ride ended: the phones couldn't find each other for 2 minutes."
+            !connecting -> null
+            e is Event.Remote && e.msg is Msg.Reject -> "$who can't join now, maybe because of a phone call."
+            e == Event.RingTimeout -> "$who didn't join. Try again."
+            e == Event.LinkLost -> "The phones lost each other before the ride started."
+            e == Event.RealCallIncoming || e == Event.LocalHold -> "A phone call came in, so the ride didn't start."
+            else -> null
+        }
+    }
+
     private fun describe(e: Event): String = if (e is Event.Remote) "got ${e.msg}" else e.toString()
 
     private fun describe(f: Effect): String = when (f) {
@@ -540,6 +569,9 @@ class RideController(
     }
 
     companion object {
+        /** Opening the tone's track and the way to the helmet take time too. */
+        const val TONE_TAIL_MS = 300L
+
         fun toneMillis(t: Tone): Long = Tones.pcm(t).size / 32L // 16 kHz × 2 bytes = 32 bytes per ms
     }
 }

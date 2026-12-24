@@ -34,7 +34,7 @@ private val LightStatus = StatusColors(
     ready = Color(0xFFDDF5E3), onReady = Color(0xFF0B3D1C),
     busy = Color(0xFFFFEFC7), onBusy = Color(0xFF4A3300),
     attention = Color(0xFFFFE1DC), onAttention = Color(0xFF6A1205),
-    tick = Color(0xFF1E8E3E),
+    tick = Color(0xFF1A7A35),
     readyStrong = Color(0xFF1E8E3E), busyStrong = Color(0xFFB7791F), attentionStrong = Color(0xFFC62828),
 )
 private val DarkStatus = StatusColors(

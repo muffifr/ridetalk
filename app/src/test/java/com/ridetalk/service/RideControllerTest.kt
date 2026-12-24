@@ -157,7 +157,7 @@ class RideControllerTest {
         assertEquals(State.Idle, c.ui.value.state)
         assertTrue(Msg.Reject(42) in p.sent)
         assertTrue("tone:NoAnswer" in p.calls)
-        advanceTimeBy(RideController.toneMillis(Tone.NoAnswer) + 1)
+        advanceTimeBy(RideController.toneMillis(Tone.NoAnswer) + RideController.TONE_TAIL_MS + 1)
         assertTrue("disconnect" in p.calls)
 
         p.sent.clear()
@@ -176,7 +176,7 @@ class RideControllerTest {
         assertEquals(null, c.liveRideId)
         assertTrue("tone:Ended" in p.calls)
         assertFalse("the call must stay up while the tone plays", "disconnect" in p.calls)
-        advanceTimeBy(RideController.toneMillis(Tone.Ended) + 1)
+        advanceTimeBy(RideController.toneMillis(Tone.Ended) + RideController.TONE_TAIL_MS + 1)
         assertTrue("disconnect" in p.calls)
     }
 
@@ -245,5 +245,40 @@ class RideControllerTest {
         assertEquals(State.Idle, c.ui.value.state)
         assertTrue(Msg.HangUp(42) in p.sent)
         assertTrue("disconnect" in p.calls)
+    }
+
+    @Test
+    fun startDuringAPhoneCall_saysWhy() = runTest {
+        val p = FakePorts()
+        val c = controller(p)
+        c.linkUp("sam", true); c.realCallAnswered(); c.startRide(); runCurrent()
+        assertEquals(State.Idle, c.ui.value.state)
+        assertEquals("You're on a phone call. Start the ride when it ends.", c.ui.value.notice)
+        c.realCallEnded(); c.startRide(); runCurrent()
+        assertEquals(null, c.ui.value.notice)
+        c.remote("sam", Msg.Reject(42)); runCurrent()
+        assertEquals("Sam can't join now, maybe because of a phone call.", c.ui.value.notice)
+    }
+
+    @Test
+    fun partnerOnAPhoneCall_showsAndHangUpLeavesNoNotice() = runTest {
+        val c = controller(FakePorts())
+        c.linkUp("sam", true); c.startRide(); c.remote("sam", Msg.Answered(42)); runCurrent()
+        assertFalse(c.ui.value.othersOnCall)
+        c.remote("sam", Msg.Hold(42)); runCurrent()
+        assertTrue(c.ui.value.othersOnCall)
+        c.remote("sam", Msg.HangUp(42)); runCurrent()
+        assertEquals(null, c.ui.value.notice)
+    }
+
+    @Test
+    fun noBeepsIntoAPhoneCall() = runTest {
+        val p = FakePorts()
+        val c = controller(p)
+        c.linkUp("sam", true); c.startRide(); c.remote("sam", Msg.Answered(42)); c.realCallAnswered(); runCurrent()
+        p.calls.clear()
+        c.linkDown("sam"); c.linkUp("sam", true); c.remote("sam", Msg.HangUp(42)); runCurrent()
+        assertEquals(State.Idle, c.ui.value.state)
+        assertTrue(p.calls.toString(), p.calls.none { it.startsWith("tone") })
     }
 }

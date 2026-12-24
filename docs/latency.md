@@ -10,7 +10,7 @@ Target from the design: one-way delay (mouth to partner's ear) under about **300
 | Phone mic capture (`AudioRecord`) | 10–20 ms | Read as soon as one 10 ms frame is ready. Buffer size doesn't add delay. |
 | Framing | 10 ms | One 10 ms frame (was 20 ms before v0.2.8). Packed as ADPCM, which has no look-ahead. |
 | Phone → phone (Nearby Connections) | 5–30 ms on Wi-Fi Direct; 30–100+ ms on Bluetooth | See the link rules below. |
-| Jitter buffer | 20–30 ms on a clean link | Adaptive (`audio/JitterBuffer.kt`): starts at 3 × 10 ms, drops to 2, grows only on real underruns. Extra delay left by a burst (the link stalls, then delivers a pile of frames at once) is skipped during the next pause in speech, so it drains in well under a second. |
+| Jitter buffer | 20–30 ms on a clean link | Adaptive (`audio/JitterBuffer.kt`): starts at 3 × 10 ms, drops to 2, grows only on real underruns. Extra delay left by a burst (the link stalls, then delivers a pile of frames at once) is skipped during the next pause in speech, so it drains within a pause (steady wind noise counts as speech and makes that take several seconds). A rider who mutes doesn't grow the buffer. |
 | Speaker queue (`AudioTrack`) | 20 ms | Trimmed to 2 × 10 ms with `setBufferSizeInFrames`, low-latency mode, grows only if the phone itself underruns (max 100 ms). |
 | Phone → helmet speaker (Bluetooth HFP/SCO) | 30–60 ms | Nothing. |
 | **Total** | **~120–220 ms** | |
@@ -27,10 +27,10 @@ Since 0.3.4 a ride between two phones runs as it did in 0.2.11 (the user's decis
 
 These matter more than anything in the audio code:
 
-- **Send each 20 ms frame as its own `BYTES` payload. Do not use a `STREAM` payload.** Stream payloads go through a pipe with its own buffering, which can add noticeable, uncontrolled delay; per-frame `BYTES` payloads arrive as soon as they're sent. (The design doc mentions a stream payload; this replaces that.)
-- **Prefer Wi-Fi.** Use `Strategy.P2P_STAR` (one host, several guests; the point-to-point strategy allows one link only) and don't set `ConnectionOptions.setLowPower(true)`. Keep Wi-Fi switched on (the preflight already demands it). Over Bluetooth the link also fights the helmets' SCO audio for the radio, which adds both delay and dropouts.
+- **Send voice as `BYTES` payloads, one 10 ms frame each in a pair. Do not use a `STREAM` payload.** Stream payloads go through a pipe with its own buffering, which can add noticeable, uncontrolled delay; per-frame `BYTES` payloads arrive as soon as they're sent. (The design doc mentions a stream payload; this replaces that.)
+- **Prefer Wi-Fi.** Three or four riders need `Strategy.P2P_STAR` (one host, several guests; the point-to-point strategy allows one link only). Don't set `ConnectionOptions.setLowPower(true)`. Keep Wi-Fi switched on (the preflight already demands it). Over Bluetooth the link also fights the helmets' SCO audio for the radio, which adds both delay and dropouts.
 - Hand received audio straight to `AudioEngine.playIncoming` on the callback thread; don't queue it through the ride session's single-threaded coroutine.
-- On the sending side, call `link.send` from the capture callback without batching frames.
+- On the sending side, call `link.send` from the capture callback. Only a group batches frames (below).
 - **Never let voice queue up in Nearby.** `sendPayload` has an unlimited, strictly ordered queue. A link that carries only half the voice (Bluetooth sharing the radio with a helmet, or weak Wi-Fi) is 10 s behind after 20 s, and nothing on the receiving side can win that back. So the receiving phone confirms voice every 50 ms (`Msg.Heard`), and `VoicePacer` leaves out new voice while the oldest unconfirmed message is over 1.5 s old or more messages are under way than the link delivers in time. **Slow answers alone must never cost voice:** 0.3.2 used 400 ms, and on real phones whose Wi-Fi link took about a second there and back it threw away 9 of 10 messages. The voice then has gaps but stays live. Both phones need a version with this; an older phone never confirms, so voice to it is not held back.
 - **Voice is packed to a quarter** (`audio/Adpcm.kt`, 4 bits a sample, no added delay) for every phone that confirms, and two 10 ms frames go in one message (+10 ms), four (+30 ms) while the round trip is over 500 ms, since each message has a cost of its own. That is what keeps the gaps rare on Bluetooth.
 

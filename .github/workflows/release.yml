@@ -14,7 +14,10 @@ permissions:
 concurrency: release
 jobs:
   release:
+    # started by hand on another branch, this would send unreviewed code to every phone
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -26,7 +29,12 @@ jobs:
           VER=$(sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
           CODE=$(sed -n 's/^ *versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
           echo "ver=$VER" >> "$GITHUB_OUTPUT"; echo "code=$CODE" >> "$GITHUB_OUTPUT"; echo "tag=v$VER" >> "$GITHUB_OUTPUT"
-          if gh release view "v$VER" >/dev/null 2>&1; then echo "v$VER is already released: nothing to do."; echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+          if gh release view "v$VER" >/dev/null 2>&1; then echo "v$VER is already released: nothing to do."; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Phones compare the code, not the name: with an old one the release would reach nobody.
+          if gh release download --pattern version.json --output latest.json 2>/dev/null; then
+            LAST=$(jq -r .version_code latest.json)
+            if [ "$CODE" -le "$LAST" ]; then echo "::error::versionCode $CODE must be higher than $LAST, the latest release's."; exit 1; fi
+          fi
           git log -1 --format=%b | sed -e '/^Co-Authored-By:/d' -e '/^Claude-Session:/d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > notes.txt
           [ -s notes.txt ] || echo "Version $VER" > notes.txt
 

@@ -58,8 +58,11 @@ fun RidersOnRide(
             }
         }
     }
-    val full = ride.riders.size >= MAX_RIDERS - 1
-    if (!full) Section("Add to this ride") {
+    Section("Add to this ride") {
+        if (ride.riders.size >= MAX_RIDERS - 1) {
+            SettingRow("This ride is full", "A ride holds up to $MAX_RIDERS riders, you included.", RideIcons.Link)
+            return@Section
+        }
         if (!ride.canAddRider) {
             SettingRow("Ask ${ride.riders.first().name} to add someone", "They host this ride, so only they can add riders.", RideIcons.Link)
             return@Section

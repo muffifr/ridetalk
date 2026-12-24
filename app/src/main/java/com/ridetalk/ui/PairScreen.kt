@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,7 +49,7 @@ private fun CodeBoxes(code: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (d in code) {
             Box(
-                Modifier.size(width = 60.dp, height = 76.dp).clip(MaterialTheme.shapes.medium)
+                Modifier.weight(1f, fill = false).widthIn(max = 60.dp).fillMaxWidth().height(76.dp).clip(MaterialTheme.shapes.medium)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {

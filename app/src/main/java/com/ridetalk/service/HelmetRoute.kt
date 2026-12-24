@@ -137,7 +137,10 @@ class HelmetRoute(
         if (!on || dev == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         runCatching {
             if (am.communicationDevice == dev) return
-            if (retries == MAX_RETRIES) return log("Ride audio: the ${describe(dev.type)} didn't open its call link")
+            if (retries == MAX_RETRIES) {
+                onRoute(null)
+                return log("Ride audio: the ${describe(dev.type)} didn't open its call link")
+            }
             retries++
             log("Ride audio is not on the ${describe(dev.type)} yet: asking again")
             am.clearCommunicationDevice() // or Android may take it as the request it already has
@@ -167,7 +170,7 @@ class HelmetRoute(
         private var users = 0
 
         /** Runs [release] (which gives the call audio back to the phone) unless a ride or helmet test needs it. */
-        fun releaseIfUnused(release: () -> Unit): Unit = synchronized(lock) {
+        private fun releaseIfUnused(release: () -> Unit): Unit = synchronized(lock) {
             if (users == 0) runCatching(release)
         }
 

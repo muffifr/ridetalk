@@ -5,7 +5,7 @@ import com.ridetalk.service.RiderLink
 import com.ridetalk.session.State
 
 /** The status card while a ride is on; null between rides. */
-fun rideHeadline(state: State, partner: String, group: Boolean = false, hosting: Boolean = true, micMuted: Boolean = false, mutedBy: String? = null): Headline? = when (state) {
+fun rideHeadline(state: State, partner: String, group: Boolean = false, hosting: Boolean = true, micMuted: Boolean = false, mutedBy: String? = null, othersOnCall: Boolean = false): Headline? = when (state) {
     State.Idle, State.Ended -> null
     State.Ringing, State.WaitingForPartner ->
         Headline("Connecting to $partner", "Both phones are joining the ride call.", StatusKind.Busy)
@@ -14,6 +14,7 @@ fun rideHeadline(state: State, partner: String, group: Boolean = false, hosting:
         when {
             micMuted && mutedBy != null -> "$mutedBy muted you, so nobody hears you. Tap your picture to talk."
             micMuted -> "Your mic is off, so nobody hears you. Tap your picture to talk."
+            othersOnCall -> "${if (group) "Everyone else is" else "$partner is"} on a phone call. The talk goes on when it ends."
             !group -> "Just talk. Tap Hang up to end the ride for both of you."
             hosting -> "Just talk. You host this ride: Hang up ends it for everyone."
             else -> "Just talk. Tap Hang up to leave; the others go on."
@@ -54,8 +55,13 @@ fun heroPill(
     linkOn: Boolean,
     linkUp: Boolean,
     micMuted: Boolean = false,
+    othersOnCall: Boolean = false,
 ): Pill = when (rideState) {
-    State.Live -> if (micMuted) Pill("You're muted", StatusKind.Attention) else Pill("On the call", StatusKind.Ready)
+    State.Live -> when {
+        micMuted -> Pill("You're muted", StatusKind.Attention)
+        othersOnCall -> Pill("Waiting: phone call", StatusKind.Busy)
+        else -> Pill("On the call", StatusKind.Ready)
+    }
     State.Reconnecting -> Pill("Reconnecting", StatusKind.Attention)
     State.Ringing, State.WaitingForPartner -> Pill("Connecting", StatusKind.Busy)
     State.OnHold -> Pill("On hold", StatusKind.Busy)
@@ -83,5 +89,5 @@ fun riderDetail(r: Rider, riding: Boolean): String = when (r.link) {
     RiderLink.Searching -> "Looking for their phone"
     RiderLink.Linked -> if (riding) "Linked, not in the ride" else "Linked"
     RiderLink.InRide -> if (r.muted) "Muted" else "In the ride"
-    RiderLink.OnHold -> "On a phone call"
+    RiderLink.OnHold -> if (r.muted) "On a phone call, muted" else "On a phone call"
 }
